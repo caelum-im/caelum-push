@@ -67,6 +67,12 @@ Configuration comes from the environment:
 [`contrib/conflux-push.service`](contrib/conflux-push.service) is a systemd
 unit for it.
 
+The [`Dockerfile`](Dockerfile) builds a container image for amd64 and
+arm64 without emulation, on a distroless base. GitHub Actions publishes it
+as `ghcr.io/moe-studios/conflux-push:<commit>` from `main`. The image
+holds no key: mount the key file read-only, or a writable directory for it
+on first start.
+
 ### The XMPP server
 
 Other servers reach the component through its XMPP server, so its domain

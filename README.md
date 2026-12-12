@@ -58,7 +58,7 @@ Configuration comes from the environment:
 | Variable | Meaning |
 |---|---|
 | `CONFLUX_PUSH_JID` | The component's domain, such as `push.conflux.rocks`. |
-| `CONFLUX_PUSH_SERVER` | The XMPP server's component port; default `127.0.0.1:5347`. |
+| `CONFLUX_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
 | `CONFLUX_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `CONFLUX_PUSH_SECRET`, the secret itself). |
 | `CONFLUX_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Conflux next starts. |
 | `CONFLUX_PUSH_ALLOW_LOCAL` | `1` to also push to plain HTTP and private addresses. For tests on one machine only. |

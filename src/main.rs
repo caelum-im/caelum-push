@@ -109,13 +109,26 @@ async fn main() -> Result<()> {
     let mut stop = std::pin::pin!(stopped());
     let mut backoff = Duration::from_secs(1);
     loop {
-        let connecting = Component::new_plaintext(
-            config.jid.as_str(),
-            &config.secret,
-            DnsConfig::addr(&config.server),
-            TIMEOUTS,
-        );
-        let connected = tokio::select! {
+        let connecting = async {
+            // Resolved anew each time: a host name may move, as a
+            // Kubernetes Service's address does when it is recreated.
+            let mut failed = anyhow::anyhow!("no address");
+            for addr in tokio::net::lookup_host(&config.server).await? {
+                match Component::new_plaintext(
+                    config.jid.as_str(),
+                    &config.secret,
+                    DnsConfig::addr(&addr.to_string()),
+                    TIMEOUTS,
+                )
+                .await
+                {
+                    Ok(component) => return Ok(component),
+                    Err(e) => failed = anyhow::anyhow!("{addr}: {e}"),
+                }
+            }
+            Err(failed)
+        };
+        let connected: Result<_> = tokio::select! {
             connected = connecting => connected,
             _ = &mut stop => return Ok(()),
         };

@@ -14,6 +14,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use conflux_push::relay::Relay;
 use conflux_push::service::{Action, Service};
+use conflux_push::vapid::Vapid;
 use futures_util::StreamExt as _;
 use tokio::sync::mpsc;
 use tokio_xmpp::Component;
@@ -36,6 +37,7 @@ struct Config {
     server: String,
     secret: String,
     key: [u8; 32],
+    contact: Option<String>,
     allow_local: bool,
 }
 
@@ -62,6 +64,7 @@ fn config() -> Result<Config> {
         server: var("CONFLUX_PUSH_SERVER").unwrap_or_else(|| "127.0.0.1:5347".into()),
         secret,
         key: token_key(Path::new(&key_file))?,
+        contact: var("CONFLUX_PUSH_CONTACT"),
         allow_local: var("CONFLUX_PUSH_ALLOW_LOCAL").as_deref() == Some("1"),
     })
 }
@@ -100,7 +103,10 @@ async fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let config = config()?;
     let service = Arc::new(Service::new(config.jid.clone(), &config.key));
-    let relay = Arc::new(Relay::new(config.allow_local)?);
+    let vapid =
+        Vapid::derive(&config.key, config.contact.clone()).context("CONFLUX_PUSH_CONTACT")?;
+    log::info!("signing pushes with the VAPID key {}", vapid.public_key());
+    let relay = Arc::new(Relay::new(config.allow_local, vapid)?);
     if config.allow_local {
         log::warn!("pushing to local and plain HTTP endpoints too (CONFLUX_PUSH_ALLOW_LOCAL)");
     }

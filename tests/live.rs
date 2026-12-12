@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The app server against a real XMPP server: a user registers and enables
 //! push, goes offline, gets a message, and the endpoint receives an
-//! encrypted wake-up; a gone endpoint ends the registration.
+//! encrypted wake-up, signed with the key the app server advertises; a
+//! burst of messages wakes it once; a gone endpoint ends the registration.
 //!
 //! Needs an ejabberd like Conflux's test server (see the README): users
 //! made through its HTTP API, `mod_push`, and a component listener for
@@ -16,6 +17,7 @@ use std::time::Duration;
 
 use aws_lc_rs::agreement::{ECDH_P256, PrivateKey};
 use aws_lc_rs::encoding::{AsBigEndian as _, EcPrivateKeyBin};
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
@@ -357,6 +359,17 @@ async fn offline_messages_wake_the_endpoint() {
     })
     .await
     .expect("the app server registers the endpoint");
+    // The key it signs with, for the distributor.
+    let info = phone
+        .ask(
+            "info",
+            &format!(
+                "<iq type='get' id='info' to='{APP_SERVER}'>\
+                   <query xmlns='http://jabber.org/protocol/disco#info'/></iq>"
+            ),
+        )
+        .await;
+    let vapid = form_value(&info, "vapid").expect("a VAPID key in the disco#info");
     let answer = phone
         .ask(
             "enable",
@@ -372,12 +385,19 @@ async fn offline_messages_wake_the_endpoint() {
     let mut friend = User::sign_in(&bob).await;
     friend.send_message(&alice, "Are you awake?").await;
     let (head, body) = endpoint.next().await;
-    let head = head.to_ascii_lowercase();
-    assert!(head.starts_with("post /up/test "), "{head}");
-    assert!(head.contains("content-encoding: aes128gcm"), "{head}");
+    let lower = head.to_ascii_lowercase();
+    assert!(lower.starts_with("post /up/test "), "{head}");
+    assert!(lower.contains("content-encoding: aes128gcm"), "{head}");
     let plain = conflux_push::webpush::decrypt(&private, &auth, &body).unwrap();
     // Nothing of the message itself.
     assert_eq!(plain, b"{\"wake\":true}");
+    check_signature(&head, &vapid, &endpoint.url);
+
+    // Right after a wake-up, another is not needed.
+    friend.send_message(&alice, "Still there?").await;
+    let more = tokio::time::timeout(Duration::from_secs(3), endpoint.received.recv()).await;
+    assert!(more.is_err(), "woke the endpoint twice in a moment");
+    tokio::time::sleep(Duration::from_secs(4)).await;
 
     // The phone gave the endpoint up: the server stops pushing to it.
     endpoint.status.store(410, Ordering::SeqCst);
@@ -389,6 +409,53 @@ async fn offline_messages_wake_the_endpoint() {
     assert!(more.is_err(), "pushed to a gone endpoint again");
     friend.sign_out().await;
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The value of a field in the data form of an IQ's answer.
+fn form_value(xml: &str, var: &str) -> Option<String> {
+    let field = xml
+        .find(&format!("var='{var}'"))
+        .or_else(|| xml.find(&format!("var=\"{var}\"")))?;
+    let start = field + xml[field..].find("<value>")? + "<value>".len();
+    let end = start + xml[start..].find("</value>")?;
+    Some(xml[start..end].to_owned())
+}
+
+/// The push's `Authorization` is a VAPID signature (RFC 8292) for the
+/// endpoint's origin, with the advertised key.
+fn check_signature(head: &str, vapid: &str, endpoint: &str) {
+    let value = head
+        .lines()
+        .find_map(|l| {
+            let (name, value) = l.split_once(':')?;
+            name.eq_ignore_ascii_case("authorization")
+                .then_some(value.trim())
+        })
+        .expect("an Authorization header");
+    let (jwt, key) = value
+        .strip_prefix("vapid t=")
+        .and_then(|v| v.split_once(", k="))
+        .expect("a VAPID Authorization");
+    assert_eq!(key, vapid);
+    let (signed, signature) = jwt.rsplit_once('.').unwrap();
+    UnparsedPublicKey::new(
+        &ECDSA_P256_SHA256_FIXED,
+        URL_SAFE_NO_PAD.decode(key).unwrap(),
+    )
+    .verify(
+        signed.as_bytes(),
+        &URL_SAFE_NO_PAD.decode(signature).unwrap(),
+    )
+    .expect("a valid signature");
+    let claims = URL_SAFE_NO_PAD
+        .decode(signed.split('.').nth(1).unwrap())
+        .unwrap();
+    let claims = String::from_utf8(claims).unwrap();
+    let origin = endpoint.trim_end_matches("/up/test");
+    assert!(
+        claims.starts_with(&format!("{{\"aud\":\"{origin}\",\"exp\":")),
+        "{claims}"
+    );
 }
 
 fn rand_id() -> u64 {

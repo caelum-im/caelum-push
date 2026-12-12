@@ -6,4 +6,5 @@
 pub mod relay;
 pub mod service;
 pub mod token;
+pub mod vapid;
 pub mod webpush;

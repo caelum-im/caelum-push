@@ -11,7 +11,8 @@ it. It keeps no state: no database and no logs of who registered.
 
 ## How it works
 
-1. Conflux gets a UnifiedPush endpoint from the distributor on the phone
+1. Conflux reads the app server's VAPID key from its service discovery and
+   gets a UnifiedPush endpoint for it from the distributor on the phone
    (ntfy, for example). It sends the endpoint and its Web Push keys to the app
    server, and gets a *node* back. The node is a token sealed with the app
    server's key. It holds the endpoint, the keys, and the domain of the
@@ -23,7 +24,10 @@ it. It keeps no state: no database and no logs of who registered.
 4. The app server opens the token and checks that the publish came from the
    account's domain. It then sends the endpoint a Web Push message
    ([RFC 8291](https://www.rfc-editor.org/rfc/rfc8291)) saying only
-   `{"wake":true}`, encrypted for the phone.
+   `{"wake":true}`, encrypted for the phone and signed with its VAPID key
+   ([RFC 8292](https://www.rfc-editor.org/rfc/rfc8292)). A push service that
+   was given the key at registration can refuse pushes to the endpoint from
+   anyone else.
 5. The phone wakes Conflux, which connects, receives the waiting messages and
    notifies about them.
 
@@ -60,7 +64,8 @@ Configuration comes from the environment:
 | `CONFLUX_PUSH_JID` | The component's domain, such as `push.conflux.rocks`. |
 | `CONFLUX_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
 | `CONFLUX_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `CONFLUX_PUSH_SECRET`, the secret itself). |
-| `CONFLUX_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Conflux next starts. |
+| `CONFLUX_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Conflux next starts. The VAPID key is derived from it, and changes with it. |
+| `CONFLUX_PUSH_CONTACT` | Optional: a `mailto:` or `https://` URI for push services to reach whoever runs the app server, sent as the VAPID `sub`. |
 | `CONFLUX_PUSH_ALLOW_LOCAL` | `1` to also push to plain HTTP and private addresses. For tests on one machine only. |
 | `RUST_LOG` | Log level; default `info`. |
 
@@ -131,7 +136,10 @@ Registration, from the account's client to the app server:
 - **Refusals:** a bad request gets a `bad-request` error with a text saying
   why.
 - **Discovery:** the app server answers disco#info with the identity
-  `pubsub`/`push` and the feature `https://conflux.rocks/protocol/push`.
+  `pubsub`/`push`, the feature `https://conflux.rocks/protocol/push`, and a
+  data form (XEP-0128) of that `FORM_TYPE` whose `vapid` field is the public
+  key it signs pushes with: an uncompressed P-256 point, base64url, as
+  UnifiedPush takes it.
 
 Answers to publishes:
 
@@ -148,13 +156,20 @@ Each push is a `POST` with these headers:
 - `Urgency: high`
 - `Topic: conflux-wake`, so that a newer wake-up replaces an older one still
   waiting.
+- `Authorization: vapid t=…, k=…`, a signature for the endpoint's origin
+  that holds for 12 hours.
+
+An endpoint woken less than 5 seconds ago is not pushed again; the publish
+still gets a result. A server that held stanzas back for a client that went
+inactive (XEP-0352) publishes once for each when it lets them go, and one
+wake-up is enough.
 
 ## Limits
 
-- **No VAPID:** distributors that require it refuse these pushes.
-- **Group chats:** while Conflux is away its account is not in its group
-  chats, so only direct messages (and messages the server stores offline)
-  wake it.
+- **Group chats:** they wake Conflux only while the account's server keeps
+  the session Conflux left there (XEP-0198 resumption, see Conflux's
+  README); otherwise only direct messages, which the server stores offline,
+  do.
 
 ## Development
 
@@ -168,8 +183,9 @@ cargo test
 
 1. A user registers and enables push, then signs out.
 2. A message to them reaches a local endpoint as a wake-up, which the test
-   decrypts.
-3. A gone endpoint ends the registration.
+   decrypts, signed with the key the app server advertises.
+3. A second message right after it does not wake the endpoint again.
+4. A gone endpoint ends the registration.
 
 It needs an ejabberd with users made through its HTTP API, `mod_push`, and a
 component listener for `push.localhost` with the secret `conflux-test`.

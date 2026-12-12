@@ -76,7 +76,7 @@ impl Service {
                 payload,
                 ..
             } => Action::reply(if payload.is("query", ns::DISCO_INFO) {
-                self.result(from, id, Some(disco_info()))
+                self.result(from, id, Some(disco_info(relay.vapid_key())))
             } else if payload.is("query", ns::DISCO_ITEMS) {
                 self.result(
                     from,
@@ -266,12 +266,28 @@ impl Service {
     }
 }
 
-/// An XEP-0357 app server is a pubsub service of type "push".
-fn disco_info() -> Element {
+/// An XEP-0357 app server is a pubsub service of type "push". The public
+/// key it signs pushes with is in a form of its own (XEP-0128), for clients
+/// to give their UnifiedPush distributor when they register.
+fn disco_info(vapid_key: &str) -> Element {
     let feature = |var: &str| {
         Element::builder("feature", ns::DISCO_INFO)
             .attr(xml_ncname!("var").into(), var)
             .build()
+    };
+    let field = |var: &str, value: &str| {
+        let field = Element::builder("field", ns::DATA_FORMS)
+            .attr(xml_ncname!("var").into(), var)
+            .append(
+                Element::builder("value", ns::DATA_FORMS)
+                    .append(value)
+                    .build(),
+            );
+        if var == "FORM_TYPE" {
+            field.attr(xml_ncname!("type").into(), "hidden").build()
+        } else {
+            field.build()
+        }
     };
     Element::builder("query", ns::DISCO_INFO)
         .append(
@@ -284,6 +300,13 @@ fn disco_info() -> Element {
         .append(feature(ns::DISCO_INFO))
         .append(feature(ns::PING))
         .append(feature(NS_PUSH))
+        .append(
+            Element::builder("x", ns::DATA_FORMS)
+                .attr(xml_ncname!("type").into(), "result")
+                .append(field("FORM_TYPE", NS_PUSH))
+                .append(field("vapid", vapid_key))
+                .build(),
+        )
         .build()
 }
 
@@ -295,7 +318,7 @@ mod tests {
     fn service() -> (Service, Relay) {
         (
             Service::new(BareJid::new("push.example.net").unwrap(), &[3; 32]),
-            Relay::new(false).unwrap(),
+            Relay::new(false, crate::vapid::Vapid::derive(&[3; 32], None).unwrap()).unwrap(),
         )
     }
 
@@ -439,5 +462,18 @@ mod tests {
         let identity = info.get_child("identity", ns::DISCO_INFO).unwrap();
         assert_eq!(identity.attr("type"), Some("push"));
         assert!(info.children().any(|f| f.attr("var") == Some(NS_PUSH)));
+        // The key pushes are signed with, in a form of its own.
+        let info = tokio_xmpp::parsers::disco::DiscoInfoResult::try_from(info).unwrap();
+        let form = info
+            .extensions
+            .iter()
+            .find(|form| form.form_type() == Some(NS_PUSH))
+            .expect("a form");
+        let vapid = form
+            .fields
+            .iter()
+            .find(|field| field.var.as_deref() == Some("vapid"))
+            .and_then(|field| field.values.first());
+        assert_eq!(vapid.map(String::as_str), Some(relay.vapid_key()));
     }
 }

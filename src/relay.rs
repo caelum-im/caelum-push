@@ -5,16 +5,22 @@
 //! held to public HTTPS addresses: the app server must not become a way
 //! into the network it runs in. Names resolve through a resolver that drops
 //! private addresses, and redirects are not followed.
+//!
+//! Each push is signed (VAPID). Pushes to an endpoint that was woken a
+//! moment ago are not sent again: a server releasing what it held back
+//! for an inactive client pushes once per stanza, and one wake-up does.
 
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use tokio::sync::Semaphore;
 use url::{Host, Url};
 
 use crate::token::{MAX_ENDPOINT, Registration};
+use crate::vapid::Vapid;
 use crate::webpush;
 
 /// What a push carries: nothing about the message, only that there is one.
@@ -24,6 +30,10 @@ const TTL_SECONDS: u32 = 24 * 60 * 60;
 /// Pushes sent at once; more wait.
 const IN_FLIGHT: usize = 64;
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// A push to an endpoint woken less than this long ago is not sent.
+const COALESCE: Duration = Duration::from_secs(5);
+/// Endpoints remembered for coalescing before the old ones are dropped.
+const REMEMBERED: usize = 1024;
 
 /// How a push went.
 #[derive(Debug, PartialEq, Eq)]
@@ -39,12 +49,15 @@ pub struct Relay {
     http: reqwest::Client,
     allow_local: bool,
     in_flight: Semaphore,
+    vapid: Vapid,
+    /// When each endpoint was last woken.
+    woken: Mutex<HashMap<String, Instant>>,
 }
 
 impl Relay {
     /// With `allow_local`, endpoints may be plain HTTP and private
     /// addresses, for tests on one machine.
-    pub fn new(allow_local: bool) -> anyhow::Result<Self> {
+    pub fn new(allow_local: bool, vapid: Vapid) -> anyhow::Result<Self> {
         let mut http = reqwest::Client::builder()
             .user_agent(concat!("conflux-push/", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::none())
@@ -57,7 +70,38 @@ impl Relay {
             http: http.build()?,
             allow_local,
             in_flight: Semaphore::new(IN_FLIGHT),
+            vapid,
+            woken: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// The public key pushes are signed with, base64url.
+    pub fn vapid_key(&self) -> &str {
+        self.vapid.public_key()
+    }
+
+    /// Whether the endpoint was woken a moment ago; if not, it counts as
+    /// woken now.
+    fn recently_woken(&self, endpoint: &str) -> bool {
+        let mut woken = self.woken.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if woken
+            .get(endpoint)
+            .is_some_and(|at| now.duration_since(*at) < COALESCE)
+        {
+            return true;
+        }
+        if woken.len() >= REMEMBERED {
+            woken.retain(|_, at| now.duration_since(*at) < COALESCE);
+        }
+        woken.insert(endpoint.to_owned(), now);
+        false
+    }
+
+    /// The endpoint was not woken after all.
+    fn not_woken(&self, endpoint: &str) {
+        let mut woken = self.woken.lock().unwrap_or_else(|e| e.into_inner());
+        woken.remove(endpoint);
     }
 
     /// Why an endpoint cannot be used, if it cannot.
@@ -99,12 +143,30 @@ impl Relay {
                 return Outcome::Gone;
             }
         };
+        if self.recently_woken(&registration.endpoint) {
+            log::debug!("the endpoint was woken a moment ago");
+            return Outcome::Delivered;
+        }
+        let outcome = self.send(&registration.endpoint, body).await;
+        if outcome != Outcome::Delivered {
+            self.not_woken(&registration.endpoint);
+        }
+        outcome
+    }
+
+    async fn send(&self, endpoint: &str, body: Vec<u8>) -> Outcome {
         let Ok(_permit) = self.in_flight.acquire().await else {
             return Outcome::Failed("shutting down".into());
         };
-        let sent = self
-            .http
-            .post(&registration.endpoint)
+        let mut request = self.http.post(endpoint);
+        match Url::parse(endpoint)
+            .map_err(anyhow::Error::from)
+            .and_then(|url| self.vapid.authorization(&url, SystemTime::now()))
+        {
+            Ok(authorization) => request = request.header("Authorization", authorization),
+            Err(e) => log::warn!("cannot sign the push: {e:#}"),
+        }
+        let sent = request
             .header("Content-Encoding", "aes128gcm")
             .header("Content-Type", "application/octet-stream")
             .header("TTL", TTL_SECONDS.to_string())
@@ -220,9 +282,23 @@ mod tests {
         }
     }
 
+    fn vapid() -> Vapid {
+        Vapid::derive(&[5; 32], None).unwrap()
+    }
+
+    #[test]
+    fn a_burst_wakes_an_endpoint_once() {
+        let relay = Relay::new(false, vapid()).unwrap();
+        assert!(!relay.recently_woken("https://a.example.net/1"));
+        assert!(relay.recently_woken("https://a.example.net/1"));
+        assert!(!relay.recently_woken("https://a.example.net/2"));
+        relay.not_woken("https://a.example.net/1");
+        assert!(!relay.recently_woken("https://a.example.net/1"));
+    }
+
     #[test]
     fn endpoints_must_be_public_https() {
-        let relay = Relay::new(false).unwrap();
+        let relay = Relay::new(false, vapid()).unwrap();
         assert_eq!(relay.refuse("https://ntfy.example.net/upAbc?up=1"), None);
         assert!(relay.refuse("http://ntfy.example.net/up").is_some());
         assert!(relay.refuse("https://127.0.0.1/up").is_some());
@@ -236,7 +312,7 @@ mod tests {
         assert!(relay.refuse("not a url").is_some());
         let long = format!("https://ntfy.example.net/{}", "a".repeat(MAX_ENDPOINT));
         assert!(relay.refuse(&long).is_some());
-        let local = Relay::new(true).unwrap();
+        let local = Relay::new(true, vapid()).unwrap();
         assert_eq!(local.refuse("http://127.0.0.1:8090/up"), None);
     }
 }

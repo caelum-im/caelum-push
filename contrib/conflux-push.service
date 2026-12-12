@@ -1,0 +1,41 @@
+# systemd unit for conflux-push. Put the settings in /etc/conflux-push.env,
+# for example:
+#
+#   CONFLUX_PUSH_JID=push.conflux.rocks
+#   CONFLUX_PUSH_SERVER=127.0.0.1:5347
+#
+# and the component's secret in /etc/conflux-push/secret (mode 0600).
+
+[Unit]
+Description=Conflux push app server (XMPP push to UnifiedPush)
+After=network-online.target prosody.service ejabberd.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/conflux-push
+EnvironmentFile=/etc/conflux-push.env
+LoadCredential=secret:/etc/conflux-push/secret
+Environment=CONFLUX_PUSH_SECRET_FILE=%d/secret
+StateDirectory=conflux-push
+Environment=CONFLUX_PUSH_KEY_FILE=%S/conflux-push/token.key
+Restart=on-failure
+RestartSec=5
+
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

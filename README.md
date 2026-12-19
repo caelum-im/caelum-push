@@ -1,9 +1,9 @@
-# conflux-push
+# anemo-push
 
 An XMPP push app server ([XEP-0357](https://xmpp.org/extensions/xep-0357.html))
-for [Conflux](https://conflux.rocks). It wakes Conflux on a phone through
+for [Anemo](https://anemo.im). It wakes Anemo on a phone through
 [UnifiedPush](https://unifiedpush.org) when a message waits on the phone's
-XMPP server, so Conflux need not stay connected all the time.
+XMPP server, so Anemo need not stay connected all the time.
 
 It runs as a component ([XEP-0114](https://xmpp.org/extensions/xep-0114.html))
 of an XMPP server, Prosody or ejabberd, which handles federation and TLS for
@@ -11,15 +11,15 @@ it. It keeps no state: no database and no logs of who registered.
 
 ## How it works
 
-1. Conflux reads the app server's VAPID key from its service discovery and
+1. Anemo reads the app server's VAPID key from its service discovery and
    gets a UnifiedPush endpoint for it from the distributor on the phone
    (ntfy, for example). It sends the endpoint and its Web Push keys to the app
    server, and gets a *node* back. The node is a token sealed with the app
    server's key. It holds the endpoint, the keys, and the domain of the
    account that registered.
-2. Conflux enables push on its own XMPP server with the app server's address
+2. Anemo enables push on its own XMPP server with the app server's address
    and that node (XEP-0357 §5).
-3. When a message arrives for the account while Conflux is not connected,
+3. When a message arrives for the account while Anemo is not connected,
    the account's server publishes a notification to the node.
 4. The app server opens the token and checks that the publish came from the
    account's domain. It then sends the endpoint a Web Push message
@@ -28,7 +28,7 @@ it. It keeps no state: no database and no logs of who registered.
    ([RFC 8292](https://www.rfc-editor.org/rfc/rfc8292)). A push service that
    was given the key at registration can refuse pushes to the endpoint from
    anyone else.
-5. The phone wakes Conflux, which connects, receives the waiting messages and
+5. The phone wakes Anemo, which connects, receives the waiting messages and
    notifies about them.
 
 ## What it sees
@@ -61,15 +61,15 @@ Configuration comes from the environment:
 
 | Variable | Meaning |
 |---|---|
-| `CONFLUX_PUSH_JID` | The component's domain, such as `push.conflux.rocks`. |
-| `CONFLUX_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
-| `CONFLUX_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `CONFLUX_PUSH_SECRET`, the secret itself). |
-| `CONFLUX_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Conflux next starts. The VAPID key is derived from it, and changes with it. |
-| `CONFLUX_PUSH_CONTACT` | Optional: a `mailto:` or `https://` URI for push services to reach whoever runs the app server, sent as the VAPID `sub`. |
-| `CONFLUX_PUSH_ALLOW_LOCAL` | `1` to also push to plain HTTP and private addresses. For tests on one machine only. |
+| `ANEMO_PUSH_JID` | The component's domain, such as `push.anemo.im`. |
+| `ANEMO_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
+| `ANEMO_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `ANEMO_PUSH_SECRET`, the secret itself). |
+| `ANEMO_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Anemo next starts. The VAPID key is derived from it, and changes with it. |
+| `ANEMO_PUSH_CONTACT` | Optional: a `mailto:` or `https://` URI for push services to reach whoever runs the app server, sent as the VAPID `sub`. |
+| `ANEMO_PUSH_ALLOW_LOCAL` | `1` to also push to plain HTTP and private addresses. For tests on one machine only. |
 | `RUST_LOG` | Log level; default `info`. |
 
-[`contrib/conflux-push.service`](contrib/conflux-push.service) is a systemd
+[`contrib/anemo-push.service`](contrib/anemo-push.service) is a systemd
 unit for it.
 
 The [`Dockerfile`](Dockerfile) builds a container image for amd64 and
@@ -82,14 +82,14 @@ on first start.
 
 Other servers reach the component through its XMPP server, so its domain
 needs what any XMPP domain needs. That means a DNS record that leads to the
-server: an `A`/`AAAA` record, or `_xmpp-server._tcp.push.conflux.rocks` SRV
+server: an `A`/`AAAA` record, or `_xmpp-server._tcp.push.anemo.im` SRV
 pointing at port 5269. It also needs a TLS certificate for the domain on that
 server.
 
 Prosody:
 
 ```lua
-Component "push.conflux.rocks"
+Component "push.anemo.im"
     component_secret = "a long random secret"
 ```
 
@@ -102,7 +102,7 @@ listen:
     ip: "127.0.0.1"
     module: ejabberd_service
     hosts:
-      push.conflux.rocks:
+      push.anemo.im:
         password: "a long random secret"
 ```
 
@@ -110,23 +110,23 @@ The component port should listen on loopback only, as above: the connection
 to it is not encrypted.
 
 To run it next to an existing server for its users only, give it a
-subdomain of that server, such as `push.example.org`. Conflux prefers an app
+subdomain of that server, such as `push.example.org`. Anemo prefers an app
 server it finds among its own server's services (disco#items) over the
-default `push.conflux.rocks`.
+default `push.anemo.im`.
 
 ## Protocol
 
 Registration, from the account's client to the app server:
 
 ```xml
-<iq type='set' to='push.conflux.rocks' id='r1'>
-  <register xmlns='https://conflux.rocks/protocol/push'
+<iq type='set' to='push.anemo.im' id='r1'>
+  <register xmlns='https://anemo.im/protocol/push'
             endpoint='https://ntfy.example/upAbc?up=1'
             p256dh='BCVxsr7N_eNgVRqv…' auth='BTBZMqHH6r4Tts7J_aSIgg'/>
 </iq>
 
-<iq type='result' from='push.conflux.rocks' id='r1'>
-  <registered xmlns='https://conflux.rocks/protocol/push' node='AQ…'/>
+<iq type='result' from='push.anemo.im' id='r1'>
+  <registered xmlns='https://anemo.im/protocol/push' node='AQ…'/>
 </iq>
 ```
 
@@ -136,7 +136,7 @@ Registration, from the account's client to the app server:
 - **Refusals:** a bad request gets a `bad-request` error with a text saying
   why.
 - **Discovery:** the app server answers disco#info with the identity
-  `pubsub`/`push`, the feature `https://conflux.rocks/protocol/push`, and a
+  `pubsub`/`push`, the feature `https://anemo.im/protocol/push`, and a
   data form (XEP-0128) of that `FORM_TYPE` whose `vapid` field is the public
   key it signs pushes with: an uncompressed P-256 point, base64url, as
   UnifiedPush takes it.
@@ -154,7 +154,7 @@ Each push is a `POST` with these headers:
 - `Content-Encoding: aes128gcm`
 - `TTL: 86400`
 - `Urgency: high`
-- `Topic: conflux-wake`, so that a newer wake-up replaces an older one still
+- `Topic: anemo-wake`, so that a newer wake-up replaces an older one still
   waiting.
 - `Authorization: vapid t=…, k=…`, a signature for the endpoint's origin
   that holds for 12 hours.
@@ -166,8 +166,8 @@ wake-up is enough.
 
 ## Limits
 
-- **Group chats:** they wake Conflux only while the account's server keeps
-  the session Conflux left there (XEP-0198 resumption, see Conflux's
+- **Group chats:** they wake Anemo only while the account's server keeps
+  the session Anemo left there (XEP-0198 resumption, see Anemo's
   README); otherwise only direct messages, which the server stores offline,
   do.
 
@@ -188,16 +188,16 @@ cargo test
 4. A gone endpoint ends the registration.
 
 It needs an ejabberd with users made through its HTTP API, `mod_push`, and a
-component listener for `push.localhost` with the secret `conflux-test`.
-Conflux's own test server is one
-(`crates/conflux-xmpp/tests/ejabberd.yml` in Conflux, and the "Live XMPP
+component listener for `push.localhost` with the secret `anemo-test`.
+Anemo's own test server is one
+(`crates/anemo-xmpp/tests/ejabberd.yml` in Anemo, and the "Live XMPP
 tests" section of its README):
 
 ```sh
-SSL_CERT_FILE=/path/to/test-ca.pem CONFLUX_PUSH_TEST_XMPP=127.0.0.1:5222 \
+SSL_CERT_FILE=/path/to/test-ca.pem ANEMO_PUSH_TEST_XMPP=127.0.0.1:5222 \
   cargo test --test live -- --ignored
 ```
 
 ## License
 
-GPL-3.0-or-later, like Conflux. See [LICENSE](LICENSE).
+GPL-3.0-or-later, like Anemo. See [LICENSE](LICENSE).

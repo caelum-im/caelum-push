@@ -59,7 +59,7 @@ impl Relay {
     /// addresses, for tests on one machine.
     pub fn new(allow_local: bool, vapid: Vapid) -> anyhow::Result<Self> {
         let mut http = reqwest::Client::builder()
-            .user_agent(concat!("conflux-push/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("anemo-push/", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .timeout(TIMEOUT);
@@ -172,7 +172,7 @@ impl Relay {
             .header("TTL", TTL_SECONDS.to_string())
             .header("Urgency", "high")
             // A newer wake-up replaces one the phone has not received yet.
-            .header("Topic", "conflux-wake")
+            .header("Topic", "anemo-wake")
             .body(body)
             .send()
             .await;

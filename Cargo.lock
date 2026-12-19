@@ -12,6 +12,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "anemo-push"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "env_logger",
+ "futures-util",
+ "log",
+ "reqwest",
+ "tokio",
+ "tokio-rustls",
+ "tokio-xmpp",
+ "url",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -249,23 +266,6 @@ dependencies = [
  "rustversion",
  "ryu",
  "static_assertions",
-]
-
-[[package]]
-name = "conflux-push"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "aws-lc-rs",
- "base64 0.22.1",
- "env_logger",
- "futures-util",
- "log",
- "reqwest",
- "tokio",
- "tokio-rustls",
- "tokio-xmpp",
- "url",
 ]
 
 [[package]]

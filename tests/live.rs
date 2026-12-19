@@ -4,10 +4,10 @@
 //! encrypted wake-up, signed with the key the app server advertises; a
 //! burst of messages wakes it once; a gone endpoint ends the registration.
 //!
-//! Needs an ejabberd like Conflux's test server (see the README): users
+//! Needs an ejabberd like Anemo's test server (see the README): users
 //! made through its HTTP API, `mod_push`, and a component listener for
-//! `push.localhost` with the secret `conflux-test`. Run with
-//! `SSL_CERT_FILE=<test CA> CONFLUX_PUSH_TEST_XMPP=127.0.0.1:5222 cargo test
+//! `push.localhost` with the secret `anemo-test`. Run with
+//! `SSL_CERT_FILE=<test CA> ANEMO_PUSH_TEST_XMPP=127.0.0.1:5222 cargo test
 //! --test live -- --ignored`.
 
 use std::process::{Child, Command};
@@ -32,11 +32,11 @@ use tokio_xmpp::jid::BareJid;
 
 const DOMAIN: &str = "localhost";
 const APP_SERVER: &str = "push.localhost";
-const PASSWORD: &str = "conflux-push-test";
+const PASSWORD: &str = "anemo-push-test";
 const WAIT: Duration = Duration::from_secs(20);
 
 fn server() -> Option<String> {
-    std::env::var("CONFLUX_PUSH_TEST_XMPP").ok()
+    std::env::var("ANEMO_PUSH_TEST_XMPP").ok()
 }
 
 async fn register_user(prefix: &str) -> BareJid {
@@ -143,7 +143,7 @@ impl User {
         .await;
     }
 
-    /// Ends the session cleanly, as Conflux does when it quits.
+    /// Ends the session cleanly, as Anemo does when it quits.
     async fn sign_out(mut self) {
         self.write("</stream:stream>").await;
         self.read_through("</stream:stream>").await;
@@ -292,12 +292,12 @@ struct AppServer(Child);
 
 impl AppServer {
     fn start(key_file: &std::path::Path) -> Self {
-        let child = Command::new(env!("CARGO_BIN_EXE_conflux-push"))
-            .env("CONFLUX_PUSH_JID", APP_SERVER)
-            .env("CONFLUX_PUSH_SERVER", "127.0.0.1:5347")
-            .env("CONFLUX_PUSH_SECRET", "conflux-test")
-            .env("CONFLUX_PUSH_KEY_FILE", key_file)
-            .env("CONFLUX_PUSH_ALLOW_LOCAL", "1")
+        let child = Command::new(env!("CARGO_BIN_EXE_anemo-push"))
+            .env("ANEMO_PUSH_JID", APP_SERVER)
+            .env("ANEMO_PUSH_SERVER", "127.0.0.1:5347")
+            .env("ANEMO_PUSH_SECRET", "anemo-test")
+            .env("ANEMO_PUSH_KEY_FILE", key_file)
+            .env("ANEMO_PUSH_ALLOW_LOCAL", "1")
             .env("RUST_LOG", "debug")
             .spawn()
             .unwrap();
@@ -316,9 +316,9 @@ impl Drop for AppServer {
 #[ignore = "needs a local XMPP server; see the module docs"]
 async fn offline_messages_wake_the_endpoint() {
     if server().is_none() {
-        panic!("set CONFLUX_PUSH_TEST_XMPP to the test server's address");
+        panic!("set ANEMO_PUSH_TEST_XMPP to the test server's address");
     }
-    let dir = std::env::temp_dir().join(format!("conflux-push-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("anemo-push-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let key_file = dir.join("token.key");
     std::fs::remove_file(&key_file).ok();
@@ -336,7 +336,7 @@ async fn offline_messages_wake_the_endpoint() {
     let bob = register_user("pushbob").await;
     let mut phone = User::sign_in(&alice).await;
     let register = format!(
-        "<register xmlns='https://conflux.rocks/protocol/push' endpoint='{}' p256dh='{}' auth='{}'/>",
+        "<register xmlns='https://anemo.im/protocol/push' endpoint='{}' p256dh='{}' auth='{}'/>",
         endpoint.url,
         URL_SAFE_NO_PAD.encode(p256dh.as_ref()),
         URL_SAFE_NO_PAD.encode(auth),
@@ -388,7 +388,7 @@ async fn offline_messages_wake_the_endpoint() {
     let lower = head.to_ascii_lowercase();
     assert!(lower.starts_with("post /up/test "), "{head}");
     assert!(lower.contains("content-encoding: aes128gcm"), "{head}");
-    let plain = conflux_push::webpush::decrypt(&private, &auth, &body).unwrap();
+    let plain = anemo_push::webpush::decrypt(&private, &auth, &body).unwrap();
     // Nothing of the message itself.
     assert_eq!(plain, b"{\"wake\":true}");
     check_signature(&head, &vapid, &endpoint.url);

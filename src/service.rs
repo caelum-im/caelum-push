@@ -4,7 +4,7 @@
 //! Two requests matter:
 //!
 //! - A client registers its UnifiedPush endpoint with an IQ set of
-//!   `<register xmlns='https://conflux.rocks/protocol/push' endpoint='…'
+//!   `<register xmlns='https://anemo.im/protocol/push' endpoint='…'
 //!   p256dh='…' auth='…'/>`, the keys base64url as UnifiedPush gives them,
 //!   and gets back `<registered xmlns='…' node='…'/>`. It then enables
 //!   XEP-0357 push on its own server with this app server's JID and that
@@ -28,7 +28,7 @@ use crate::relay::{Outcome, Relay};
 use crate::token::{Registration, Sealer};
 
 /// The namespace of registration.
-pub const NS_PUSH: &str = "https://conflux.rocks/protocol/push";
+pub const NS_PUSH: &str = "https://anemo.im/protocol/push";
 
 /// What to do with a stanza.
 pub enum Action {
@@ -294,7 +294,7 @@ fn disco_info(vapid_key: &str) -> Element {
             Element::builder("identity", ns::DISCO_INFO)
                 .attr(xml_ncname!("category").into(), "pubsub")
                 .attr(xml_ncname!("type").into(), "push")
-                .attr(xml_ncname!("name").into(), "Conflux push")
+                .attr(xml_ncname!("name").into(), "Anemo push")
                 .build(),
         )
         .append(feature(ns::DISCO_INFO))

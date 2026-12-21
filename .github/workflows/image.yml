@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   publish:
-    if: github.repository == 'moe-studios/conflux-push'
+    if: github.repository == 'anemo-im/anemo-push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -26,5 +26,5 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/moe-studios/conflux-push:${{ github.sha }}
-      - run: docker buildx imagetools inspect ghcr.io/moe-studios/conflux-push@${{ steps.build.outputs.digest }}
+          tags: ghcr.io/anemo-im/anemo-push:${{ github.sha }}
+      - run: docker buildx imagetools inspect ghcr.io/anemo-im/anemo-push@${{ steps.build.outputs.digest }}

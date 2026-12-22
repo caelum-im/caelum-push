@@ -4,10 +4,15 @@
 #   ANEMO_PUSH_JID=push.anemo.im
 #   ANEMO_PUSH_SERVER=127.0.0.1:5347
 #
+# with, for Matrix accounts in the browser, behind a reverse proxy:
+#
+#   ANEMO_PUSH_HTTP=127.0.0.1:8091
+#   ANEMO_PUSH_CONTACT=mailto:admin@example.org
+#
 # and the component's secret in /etc/anemo-push/secret (mode 0600).
 
 [Unit]
-Description=Anemo push app server (XMPP push to UnifiedPush)
+Description=Anemo push app server (XMPP push to UnifiedPush and browsers)
 After=network-online.target prosody.service ejabberd.service
 Wants=network-online.target
 

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
-description = "An XMPP push app server (XEP-0357) that wakes Anemo through UnifiedPush"
+description = "An XMPP push app server (XEP-0357) that wakes Anemo through UnifiedPush and Web Push"
 publish = false
 
 [dependencies]
@@ -12,11 +12,14 @@ anyhow = "1"
 # One crypto library for everything: the token seal, ECDH, HKDF and
 # AES-GCM of Web Push. rustls uses it already.
 aws-lc-rs = "1.19"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.22"
 env_logger = "0.11"
 futures-util = { version = "0.3", features = ["sink"] }
 log = "0.4"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 # The component connects in plain TCP to its server on the same host.
 tokio-xmpp = { version = "6", default-features = false, features = ["component"] }

@@ -3,7 +3,13 @@
 An XMPP push app server ([XEP-0357](https://xmpp.org/extensions/xep-0357.html))
 for [Anemo](https://anemo.im). It wakes Anemo on a phone through
 [UnifiedPush](https://unifiedpush.org) when a message waits on the phone's
-XMPP server, so Anemo need not stay connected all the time.
+XMPP server, so Anemo need not stay connected all the time. In the browser,
+it does the same through [Web Push](https://www.w3.org/TR/push-api/), so
+that Anemo tells of messages while none of its tabs is open.
+
+Browsers take pushes only from the server they subscribed with, so for
+Anemo in the browser it can also be a Matrix push gateway (see
+[Matrix in the browser](#matrix-in-the-browser)).
 
 It runs as a component ([XEP-0114](https://xmpp.org/extensions/xep-0114.html))
 of an XMPP server, Prosody or ejabberd, which handles federation and TLS for
@@ -31,6 +37,24 @@ it. It keeps no state: no database and no logs of who registered.
 5. The phone wakes Anemo, which connects, receives the waiting messages and
    notifies about them.
 
+In the browser, the endpoint is that of the browser's own push service, and
+the push wakes Anemo's service worker. It cannot read the messages, so
+without a tab it only says that there is one.
+
+### Matrix in the browser
+
+On phones, Matrix pushes do not come here: the homeserver pushes through a
+UnifiedPush gateway. In the browser, with `ANEMO_PUSH_HTTP` set:
+
+1. Anemo gets the VAPID key from `/vapid` and subscribes with it.
+2. It sets a pusher on the homeserver with this gateway's address. The
+   pusher holds the endpoint and its keys, so there is nothing to register
+   or keep here.
+3. The homeserver posts each event that notifies the user to the gateway
+   (the [Push Gateway API](https://spec.matrix.org/latest/push-gateway-api/)).
+4. The gateway sends the event's ID and its room's to the endpoint,
+   encrypted for the browser and signed.
+
 ## What it sees
 
 **From the chat server:** a publish from the server's domain (not the
@@ -49,6 +73,12 @@ between it and the phone sees an opaque blob of a fixed size.
 Whoever runs it can learn which chat servers its users are on, and when
 messages arrive for them. It cannot learn who wrote, what, or to whom.
 
+**From a homeserver**, for Matrix accounts in the browser: the pusher (the
+endpoint and its keys, the names of the app and the device), and the IDs of
+the event and its room. Anemo asks for no more (`event_id_only`), and
+anything else a homeserver sends is dropped unread. Whoever runs the gateway
+can thus learn in which room a message came, but not who wrote it or what.
+
 ## Running it
 
 Build it with Rust 1.88 or newer:
@@ -65,7 +95,8 @@ Configuration comes from the environment:
 | `ANEMO_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
 | `ANEMO_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `ANEMO_PUSH_SECRET`, the secret itself). |
 | `ANEMO_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Anemo next starts. The VAPID key is derived from it, and changes with it. |
-| `ANEMO_PUSH_CONTACT` | Optional: a `mailto:` or `https://` URI for push services to reach whoever runs the app server, sent as the VAPID `sub`. |
+| `ANEMO_PUSH_CONTACT` | A `mailto:` or `https://` URI for push services to reach whoever runs the app server, sent as the VAPID `sub`. Optional, but Apple's push service (Safari) refuses pushes without one. |
+| `ANEMO_PUSH_HTTP` | Optional: where the Matrix push gateway for browsers listens, as `host:port`, such as `127.0.0.1:8091`. Without it there is none. |
 | `ANEMO_PUSH_ALLOW_LOCAL` | `1` to also push to plain HTTP and private addresses. For tests on one machine only. |
 | `RUST_LOG` | Log level; default `info`. |
 
@@ -113,6 +144,25 @@ To run it next to an existing server for its users only, give it a
 subdomain of that server, such as `push.example.org`. Anemo prefers an app
 server it finds among its own server's services (disco#items) over the
 default `push.anemo.im`.
+
+### The Matrix gateway
+
+`ANEMO_PUSH_HTTP` speaks plain HTTP, so put a reverse proxy with a TLS
+certificate in front of it. Browsers and homeservers must reach it from the
+internet. With Caddy:
+
+```
+push.anemo.im {
+    reverse_proxy 127.0.0.1:8091
+}
+```
+
+The domain can be the component's own or another. Anemo's web app names the
+gateway in its `index.html` (`<meta name="anemo-push-gateway">`), by default
+`https://push.anemo.im`.
+
+In a container, listen on `0.0.0.0:8091` and publish that port to the proxy
+only.
 
 ## Protocol
 
@@ -164,12 +214,48 @@ still gets a result. A server that held stanzas back for a client that went
 inactive (XEP-0352) publishes once for each when it lets them go, and one
 wake-up is enough.
 
+### Matrix push gateway
+
+| Request | Answer |
+|---|---|
+| `GET /vapid` | `{"vapid": "BNS2…"}`, the public key as above, readable by any page (CORS). |
+| `POST /_matrix/push/v1/notify` | The Push Gateway API's `{"rejected": […]}`. |
+
+The pusher looks like those for the `webpush` pushkin of
+[Sygnal](https://github.com/matrix-org/sygnal):
+
+```json
+{
+  "app_id": "im.anemo.web",
+  "kind": "http",
+  "pushkey": "<p256dh>",
+  "data": {
+    "url": "https://push.anemo.im/_matrix/push/v1/notify",
+    "format": "event_id_only",
+    "endpoint": "https://updates.push.services.mozilla.com/wpush/v2/…",
+    "auth": "<auth>"
+  }
+}
+```
+
+- **What is pushed:** `{"notification": {"event_id": "…", "room_id": "…"}}`.
+  A new unread count alone is not pushed, as browsers want each push to
+  show something.
+- **Where to:** anyone can post here, so it pushes only to the push
+  services of Chrome, Firefox, Safari and Edge, and browsers that use
+  theirs.
+- **Rejected pushkeys:** those of endpoints that are gone or that it does
+  not push to. The homeserver then drops the pusher.
+- **Failures** that may pass get a 502, and the homeserver tries again.
+
 ## Limits
 
 - **Group chats:** they wake Anemo only while the account's server keeps
   the session Anemo left there (XEP-0198 resumption, see Anemo's
   README); otherwise only direct messages, which the server stores offline,
   do.
+- **Desktop Matrix clients and phones** have no use for the gateway: it
+  pushes to browsers only.
 
 ## Development
 
@@ -178,6 +264,9 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+`tests/gateway.rs` runs the Matrix gateway against a stand-in for a
+browser's push service.
 
 `tests/live.rs` tests the app server against a real ejabberd:
 

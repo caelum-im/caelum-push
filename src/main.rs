@@ -9,6 +9,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use anemo_push::gateway;
 use anemo_push::relay::Relay;
 use anemo_push::service::{Action, Service};
 use anemo_push::vapid::Vapid;
@@ -39,6 +40,8 @@ struct Config {
     key: [u8; 32],
     contact: Option<String>,
     allow_local: bool,
+    /// Where to take pushes from homeservers, if at all.
+    http: Option<String>,
 }
 
 fn config() -> Result<Config> {
@@ -66,6 +69,7 @@ fn config() -> Result<Config> {
         key: token_key(Path::new(&key_file))?,
         contact: var("ANEMO_PUSH_CONTACT"),
         allow_local: var("ANEMO_PUSH_ALLOW_LOCAL").as_deref() == Some("1"),
+        http: var("ANEMO_PUSH_HTTP"),
     })
 }
 
@@ -108,6 +112,21 @@ async fn main() -> Result<()> {
     let relay = Arc::new(Relay::new(config.allow_local, vapid)?);
     if config.allow_local {
         log::warn!("pushing to local and plain HTTP endpoints too (ANEMO_PUSH_ALLOW_LOCAL)");
+    }
+    if config.contact.is_none() {
+        log::warn!("Safari takes no pushes until ANEMO_PUSH_CONTACT is set");
+    }
+    if let Some(address) = &config.http {
+        let listener = tokio::net::TcpListener::bind(address)
+            .await
+            .with_context(|| format!("ANEMO_PUSH_HTTP: listening on {address}"))?;
+        log::info!("Matrix push gateway on http://{}", listener.local_addr()?);
+        let router = gateway::router(relay.clone());
+        tokio::spawn(async move {
+            if let Err(e) = axum::serve(listener, router).await {
+                log::error!("the Matrix push gateway stopped: {e}");
+            }
+        });
     }
     // Answers to publishes outlive a connection that drops meanwhile.
     let (answer, mut answers) = mpsc::unbounded_channel();

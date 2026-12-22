@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sends pushes to UnifiedPush endpoints over HTTP.
+//! Sends pushes to UnifiedPush and browsers' endpoints over HTTP.
 //!
 //! Anyone with an XMPP account can register an endpoint, so endpoints are
 //! held to public HTTPS addresses: the app server must not become a way
@@ -80,6 +80,12 @@ impl Relay {
         self.vapid.public_key()
     }
 
+    /// Whether endpoints on this machine and network are pushed to, for
+    /// tests.
+    pub fn allows_local(&self) -> bool {
+        self.allow_local
+    }
+
     /// Whether the endpoint was woken a moment ago; if not, it counts as
     /// woken now.
     fn recently_woken(&self, endpoint: &str) -> bool {
@@ -131,25 +137,42 @@ impl Relay {
 
     /// Pushes a wake-up to the registration's endpoint.
     pub async fn push(&self, registration: &Registration) -> Outcome {
+        let Registration {
+            endpoint,
+            p256dh,
+            auth,
+            ..
+        } = registration;
+        self.send_push(endpoint, p256dh, auth, WAKE).await
+    }
+
+    /// Pushes `content` to an endpoint, encrypted for its keys.
+    pub async fn send_push(
+        &self,
+        endpoint: &str,
+        p256dh: &[u8; 65],
+        auth: &[u8; 16],
+        content: &[u8],
+    ) -> Outcome {
         // Checked at registration too; a token outlives a change of rules.
-        if let Some(reason) = self.refuse(&registration.endpoint) {
+        if let Some(reason) = self.refuse(endpoint) {
             log::debug!("endpoint refused: {reason}");
             return Outcome::Gone;
         }
-        let body = match webpush::encrypt(&registration.p256dh, &registration.auth, WAKE) {
+        let body = match webpush::encrypt(p256dh, auth, content) {
             Ok(body) => body,
             Err(e) => {
                 log::debug!("cannot encrypt for the endpoint: {e:#}");
                 return Outcome::Gone;
             }
         };
-        if self.recently_woken(&registration.endpoint) {
+        if self.recently_woken(endpoint) {
             log::debug!("the endpoint was woken a moment ago");
             return Outcome::Delivered;
         }
-        let outcome = self.send(&registration.endpoint, body).await;
+        let outcome = self.send(endpoint, body).await;
         if outcome != Outcome::Delivered {
-            self.not_woken(&registration.endpoint);
+            self.not_woken(endpoint);
         }
         outcome
     }

@@ -91,7 +91,7 @@ Configuration comes from the environment:
 
 | Variable | Meaning |
 |---|---|
-| `ANEMO_PUSH_JID` | The component's domain, such as `push.anemo.im`. |
+| `ANEMO_PUSH_JID` | The component's domain, such as `push.caelum.im`. |
 | `ANEMO_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
 | `ANEMO_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `ANEMO_PUSH_SECRET`, the secret itself). |
 | `ANEMO_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Anemo next starts. The VAPID key is derived from it, and changes with it. |
@@ -113,14 +113,14 @@ on first start.
 
 Other servers reach the component through its XMPP server, so its domain
 needs what any XMPP domain needs. That means a DNS record that leads to the
-server: an `A`/`AAAA` record, or `_xmpp-server._tcp.push.anemo.im` SRV
+server: an `A`/`AAAA` record, or `_xmpp-server._tcp.push.caelum.im` SRV
 pointing at port 5269. It also needs a TLS certificate for the domain on that
 server.
 
 Prosody:
 
 ```lua
-Component "push.anemo.im"
+Component "push.caelum.im"
     component_secret = "a long random secret"
 ```
 
@@ -133,7 +133,7 @@ listen:
     ip: "127.0.0.1"
     module: ejabberd_service
     hosts:
-      push.anemo.im:
+      push.caelum.im:
         password: "a long random secret"
 ```
 
@@ -143,7 +143,7 @@ to it is not encrypted.
 To run it next to an existing server for its users only, give it a
 subdomain of that server, such as `push.example.org`. Anemo prefers an app
 server it finds among its own server's services (disco#items) over the
-default `push.anemo.im`.
+default `push.caelum.im`.
 
 ### The Matrix gateway
 
@@ -152,14 +152,14 @@ certificate in front of it. Browsers and homeservers must reach it from the
 internet. With Caddy:
 
 ```
-push.anemo.im {
+push.caelum.im {
     reverse_proxy 127.0.0.1:8091
 }
 ```
 
 The domain can be the component's own or another. Anemo's web app names the
 gateway in its `index.html` (`<meta name="anemo-push-gateway">`), by default
-`https://push.anemo.im`.
+`https://push.caelum.im`.
 
 In a container, listen on `0.0.0.0:8091` and publish that port to the proxy
 only.
@@ -169,13 +169,13 @@ only.
 Registration, from the account's client to the app server:
 
 ```xml
-<iq type='set' to='push.anemo.im' id='r1'>
+<iq type='set' to='push.caelum.im' id='r1'>
   <register xmlns='https://anemo.im/protocol/push'
             endpoint='https://ntfy.example/upAbc?up=1'
             p256dh='BCVxsr7N_eNgVRqv…' auth='BTBZMqHH6r4Tts7J_aSIgg'/>
 </iq>
 
-<iq type='result' from='push.anemo.im' id='r1'>
+<iq type='result' from='push.caelum.im' id='r1'>
   <registered xmlns='https://anemo.im/protocol/push' node='AQ…'/>
 </iq>
 ```
@@ -230,7 +230,7 @@ The pusher looks like those for the `webpush` pushkin of
   "kind": "http",
   "pushkey": "<p256dh>",
   "data": {
-    "url": "https://push.anemo.im/_matrix/push/v1/notify",
+    "url": "https://push.caelum.im/_matrix/push/v1/notify",
     "format": "event_id_only",
     "endpoint": "https://updates.push.services.mozilla.com/wpush/v2/…",
     "auth": "<auth>"

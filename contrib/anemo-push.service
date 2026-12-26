@@ -1,7 +1,7 @@
 # systemd unit for anemo-push. Put the settings in /etc/anemo-push.env,
 # for example:
 #
-#   ANEMO_PUSH_JID=push.anemo.im
+#   ANEMO_PUSH_JID=push.caelum.im
 #   ANEMO_PUSH_SERVER=127.0.0.1:5347
 #
 # with, for Matrix accounts in the browser, behind a reverse proxy:

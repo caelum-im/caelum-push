@@ -74,7 +74,7 @@ fn config() -> Result<Config> {
 }
 
 /// The key that seals tokens, made the first time. Losing it loses every
-/// registration: phones register again when Anemo next starts.
+/// registration: phones register again when Vireo next starts.
 fn token_key(path: &Path) -> Result<[u8; 32]> {
     match std::fs::read_to_string(path) {
         Ok(text) => {

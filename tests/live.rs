@@ -4,7 +4,7 @@
 //! encrypted wake-up, signed with the key the app server advertises; a
 //! burst of messages wakes it once; a gone endpoint ends the registration.
 //!
-//! Needs an ejabberd like Anemo's test server (see the README): users
+//! Needs an ejabberd like caelum's test server (see the README): users
 //! made through its HTTP API, `mod_push`, and a component listener for
 //! `push.localhost` with the secret `anemo-test`. Run with
 //! `SSL_CERT_FILE=<test CA> CAELUM_PUSH_TEST_XMPP=127.0.0.1:5222 cargo test
@@ -143,7 +143,7 @@ impl User {
         .await;
     }
 
-    /// Ends the session cleanly, as Anemo does when it quits.
+    /// Ends the session cleanly, as Vireo does when it quits.
     async fn sign_out(mut self) {
         self.write("</stream:stream>").await;
         self.read_through("</stream:stream>").await;

@@ -1,15 +1,17 @@
 # caelum-push
 
-An XMPP push app server ([XEP-0357](https://xmpp.org/extensions/xep-0357.html))
-for [Anemo](https://caelum.im/anemo). It wakes Anemo on a phone through
-[UnifiedPush](https://unifiedpush.org) when a message waits on the phone's
-XMPP server, so Anemo need not stay connected all the time. In the browser,
-it does the same through [Web Push](https://www.w3.org/TR/push-api/), so
-that Anemo tells of messages while none of its tabs is open.
+The push server of the [Caelum](https://github.com/caelum-im/caelum) apps:
 
-Browsers take pushes only from the server they subscribed with, so for
-Anemo in the browser it can also be a Matrix push gateway (see
-[Matrix in the browser](#matrix-in-the-browser)).
+- For [Vireo](https://caelum.im/vireo), the XMPP app, it is an XMPP push app
+  server ([XEP-0357](https://xmpp.org/extensions/xep-0357.html)). It wakes
+  Vireo on a phone through [UnifiedPush](https://unifiedpush.org) when a
+  message waits on the account's XMPP server, so Vireo need not stay connected
+  all the time. In the browser, it does the same through
+  [Web Push](https://www.w3.org/TR/push-api/), so that Vireo tells of
+  messages while none of its tabs is open.
+- For [Anemo](https://caelum.im/anemo), the Matrix app, it can also be a push
+  gateway in the browser, as browsers take pushes only from the server they
+  subscribed with (see [Matrix in the browser](#matrix-in-the-browser)).
 
 It runs as a component ([XEP-0114](https://xmpp.org/extensions/xep-0114.html))
 of an XMPP server, Prosody or ejabberd, which handles federation and TLS for
@@ -17,15 +19,15 @@ it. It keeps no state: no database and no logs of who registered.
 
 ## How it works
 
-1. Anemo reads the app server's VAPID key from its service discovery and
+1. Vireo reads the app server's VAPID key from its service discovery and
    gets a UnifiedPush endpoint for it from the distributor on the phone
    (ntfy, for example). It sends the endpoint and its Web Push keys to the app
    server, and gets a *node* back. The node is a token sealed with the app
    server's key. It holds the endpoint, the keys, and the domain of the
    account that registered.
-2. Anemo enables push on its own XMPP server with the app server's address
+2. Vireo enables push on its own XMPP server with the app server's address
    and that node (XEP-0357 §5).
-3. When a message arrives for the account while Anemo is not connected,
+3. When a message arrives for the account while Vireo is not connected,
    the account's server publishes a notification to the node.
 4. The app server opens the token and checks that the publish came from the
    account's domain. It then sends the endpoint a Web Push message
@@ -34,11 +36,11 @@ it. It keeps no state: no database and no logs of who registered.
    ([RFC 8292](https://www.rfc-editor.org/rfc/rfc8292)). A push service that
    was given the key at registration can refuse pushes to the endpoint from
    anyone else.
-5. The phone wakes Anemo, which connects, receives the waiting messages and
+5. The phone wakes Vireo, which connects, receives the waiting messages and
    notifies about them.
 
 In the browser, the endpoint is that of the browser's own push service, and
-the push wakes Anemo's service worker. It cannot read the messages, so
+the push wakes Vireo's service worker. It cannot read the messages, so
 without a tab it only says that there is one.
 
 ### Matrix in the browser
@@ -94,7 +96,7 @@ Configuration comes from the environment:
 | `CAELUM_PUSH_JID` | The component's domain, such as `push.caelum.im`. |
 | `CAELUM_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
 | `CAELUM_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `CAELUM_PUSH_SECRET`, the secret itself). |
-| `CAELUM_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Anemo next starts. The VAPID key is derived from it, and changes with it. |
+| `CAELUM_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Vireo next starts. The VAPID key is derived from it, and changes with it. |
 | `CAELUM_PUSH_CONTACT` | A `mailto:` or `https://` URI for push services to reach whoever runs the app server, sent as the VAPID `sub`. Optional, but Apple's push service (Safari) refuses pushes without one. |
 | `CAELUM_PUSH_HTTP` | Optional: where the Matrix push gateway for browsers listens, as `host:port`, such as `127.0.0.1:8091`. Without it there is none. |
 | `CAELUM_PUSH_ALLOW_LOCAL` | `1` to also push to plain HTTP and private addresses. For tests on one machine only. |
@@ -141,7 +143,7 @@ The component port should listen on loopback only, as above: the connection
 to it is not encrypted.
 
 To run it next to an existing server for its users only, give it a
-subdomain of that server, such as `push.example.org`. Anemo prefers an app
+subdomain of that server, such as `push.example.org`. Vireo prefers an app
 server it finds among its own server's services (disco#items) over the
 default `push.caelum.im`.
 
@@ -252,10 +254,10 @@ The pusher looks like those for the `webpush` pushkin of
 
 ## Limits
 
-- **Group chats:** they wake Anemo only while the account's server keeps
-  the session Anemo left there (XEP-0198 resumption, see Anemo's
-  README); otherwise only direct messages, which the server stores offline,
-  do.
+- **Group chats:** they wake Vireo only while the account's server keeps
+  the session Vireo left there (XEP-0198 resumption, see
+  [Vireo's README](https://github.com/caelum-im/caelum/blob/main/apps/vireo/README.md));
+  otherwise only direct messages, which the server stores offline, do.
 - **Desktop Matrix clients and phones** have no use for the gateway: it
   pushes to browsers only.
 
@@ -280,9 +282,10 @@ browser's push service.
 
 It needs an ejabberd with users made through its HTTP API, `mod_push`, and a
 component listener for `push.localhost` with the secret `anemo-test`.
-Anemo's own test server is one
-(`crates/caelum-xmpp/tests/ejabberd.yml` in Anemo, and the "Live XMPP
-tests" section of its README):
+The test server of the
+[caelum repository](https://github.com/caelum-im/caelum) is one
+(`crates/caelum-xmpp/tests/ejabberd.yml` there, and "XMPP" under "Live
+tests" in its README):
 
 ```sh
 SSL_CERT_FILE=/path/to/test-ca.pem CAELUM_PUSH_TEST_XMPP=127.0.0.1:5222 \
@@ -291,4 +294,4 @@ SSL_CERT_FILE=/path/to/test-ca.pem CAELUM_PUSH_TEST_XMPP=127.0.0.1:5222 \
 
 ## License
 
-GPL-3.0-or-later, like Anemo. See [LICENSE](LICENSE).
+GPL-3.0-or-later, like Anemo and Vireo. See [LICENSE](LICENSE).

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
-description = "An XMPP push app server (XEP-0357) that wakes Anemo through UnifiedPush and Web Push"
+description = "An XMPP push app server (XEP-0357) that wakes Vireo through UnifiedPush and Web Push, and a Matrix push gateway for Anemo in the browser"
 publish = false
 
 [dependencies]

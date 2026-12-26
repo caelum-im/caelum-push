@@ -1,4 +1,4 @@
-# anemo-push
+# caelum-push
 
 An XMPP push app server ([XEP-0357](https://xmpp.org/extensions/xep-0357.html))
 for [Anemo](https://caelum.im/anemo). It wakes Anemo on a phone through
@@ -44,7 +44,7 @@ without a tab it only says that there is one.
 ### Matrix in the browser
 
 On phones, Matrix pushes do not come here: the homeserver pushes through a
-UnifiedPush gateway. In the browser, with `ANEMO_PUSH_HTTP` set:
+UnifiedPush gateway. In the browser, with `CAELUM_PUSH_HTTP` set:
 
 1. Anemo gets the VAPID key from `/vapid` and subscribes with it.
 2. It sets a pusher on the homeserver with this gateway's address. The
@@ -91,21 +91,21 @@ Configuration comes from the environment:
 
 | Variable | Meaning |
 |---|---|
-| `ANEMO_PUSH_JID` | The component's domain, such as `push.caelum.im`. |
-| `ANEMO_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
-| `ANEMO_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `ANEMO_PUSH_SECRET`, the secret itself). |
-| `ANEMO_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Anemo next starts. The VAPID key is derived from it, and changes with it. |
-| `ANEMO_PUSH_CONTACT` | A `mailto:` or `https://` URI for push services to reach whoever runs the app server, sent as the VAPID `sub`. Optional, but Apple's push service (Safari) refuses pushes without one. |
-| `ANEMO_PUSH_HTTP` | Optional: where the Matrix push gateway for browsers listens, as `host:port`, such as `127.0.0.1:8091`. Without it there is none. |
-| `ANEMO_PUSH_ALLOW_LOCAL` | `1` to also push to plain HTTP and private addresses. For tests on one machine only. |
+| `CAELUM_PUSH_JID` | The component's domain, such as `push.caelum.im`. |
+| `CAELUM_PUSH_SERVER` | The XMPP server's component port as `host:port`, resolved before each connection; default `127.0.0.1:5347`. |
+| `CAELUM_PUSH_SECRET_FILE` | A file holding the component's shared secret (or `CAELUM_PUSH_SECRET`, the secret itself). |
+| `CAELUM_PUSH_KEY_FILE` | Where the key that seals tokens is kept. It is made on first start. Losing it loses every registration: phones register again when Anemo next starts. The VAPID key is derived from it, and changes with it. |
+| `CAELUM_PUSH_CONTACT` | A `mailto:` or `https://` URI for push services to reach whoever runs the app server, sent as the VAPID `sub`. Optional, but Apple's push service (Safari) refuses pushes without one. |
+| `CAELUM_PUSH_HTTP` | Optional: where the Matrix push gateway for browsers listens, as `host:port`, such as `127.0.0.1:8091`. Without it there is none. |
+| `CAELUM_PUSH_ALLOW_LOCAL` | `1` to also push to plain HTTP and private addresses. For tests on one machine only. |
 | `RUST_LOG` | Log level; default `info`. |
 
-[`contrib/anemo-push.service`](contrib/anemo-push.service) is a systemd
+[`contrib/caelum-push.service`](contrib/caelum-push.service) is a systemd
 unit for it.
 
 The [`Dockerfile`](Dockerfile) builds a container image for amd64 and
 arm64 without emulation, on a distroless base. GitHub Actions publishes it
-as `ghcr.io/caelum-im/anemo-push:<commit>` from `main`. The image
+as `ghcr.io/caelum-im/caelum-push:<commit>` from `main`. The image
 holds no key: mount the key file read-only, or a writable directory for it
 on first start.
 
@@ -147,7 +147,7 @@ default `push.caelum.im`.
 
 ### The Matrix gateway
 
-`ANEMO_PUSH_HTTP` speaks plain HTTP, so put a reverse proxy with a TLS
+`CAELUM_PUSH_HTTP` speaks plain HTTP, so put a reverse proxy with a TLS
 certificate in front of it. Browsers and homeservers must reach it from the
 internet. With Caddy:
 
@@ -206,7 +206,7 @@ Each push is a `POST` with these headers:
 - `Content-Encoding: aes128gcm`
 - `TTL: 86400`
 - `Urgency: high`
-- `Topic: anemo-wake`, so that a newer wake-up replaces an older one still
+- `Topic: caelum-wake`, so that a newer wake-up replaces an older one still
   waiting.
 - `Authorization: vapid t=…, k=…`, a signature for the endpoint's origin
   that holds for 12 hours.
@@ -281,11 +281,11 @@ browser's push service.
 It needs an ejabberd with users made through its HTTP API, `mod_push`, and a
 component listener for `push.localhost` with the secret `anemo-test`.
 Anemo's own test server is one
-(`crates/anemo-xmpp/tests/ejabberd.yml` in Anemo, and the "Live XMPP
+(`crates/caelum-xmpp/tests/ejabberd.yml` in Anemo, and the "Live XMPP
 tests" section of its README):
 
 ```sh
-SSL_CERT_FILE=/path/to/test-ca.pem ANEMO_PUSH_TEST_XMPP=127.0.0.1:5222 \
+SSL_CERT_FILE=/path/to/test-ca.pem CAELUM_PUSH_TEST_XMPP=127.0.0.1:5222 \
   cargo test --test live -- --ignored
 ```
 

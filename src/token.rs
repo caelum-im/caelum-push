@@ -14,7 +14,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 /// The token format, first in every token, to change it later.
 const VERSION: u8 = 1;
 /// Binds the seal to this use of the key.
-const AAD: &[u8] = b"anemo-push registration";
+const AAD: &[u8] = b"caelum-push registration";
 /// The longest endpoint accepted, which keeps tokens short enough for any
 /// server to store.
 pub const MAX_ENDPOINT: usize = 1024;

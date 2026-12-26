@@ -303,7 +303,7 @@ fn disco_info(vapid_key: &str) -> Element {
             Element::builder("identity", ns::DISCO_INFO)
                 .attr(xml_ncname!("category").into(), "pubsub")
                 .attr(xml_ncname!("type").into(), "push")
-                .attr(xml_ncname!("name").into(), "Anemo push")
+                .attr(xml_ncname!("name").into(), "Caelum push")
                 .build(),
         )
         .append(feature(ns::DISCO_INFO))

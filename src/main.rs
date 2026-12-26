@@ -9,13 +9,13 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anemo_push::gateway;
-use anemo_push::relay::Relay;
-use anemo_push::service::{Action, Service};
-use anemo_push::vapid::Vapid;
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use caelum_push::gateway;
+use caelum_push::relay::Relay;
+use caelum_push::service::{Action, Service};
+use caelum_push::vapid::Vapid;
 use futures_util::StreamExt as _;
 use tokio::sync::mpsc;
 use tokio_xmpp::Component;
@@ -46,30 +46,30 @@ struct Config {
 
 fn config() -> Result<Config> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let jid = var("ANEMO_PUSH_JID").context("set ANEMO_PUSH_JID to the component's domain")?;
-    let jid = BareJid::new(&jid).context("ANEMO_PUSH_JID is not a domain")?;
+    let jid = var("CAELUM_PUSH_JID").context("set CAELUM_PUSH_JID to the component's domain")?;
+    let jid = BareJid::new(&jid).context("CAELUM_PUSH_JID is not a domain")?;
     if jid.node().is_some() {
-        bail!("ANEMO_PUSH_JID is a domain, such as push.example.org");
+        bail!("CAELUM_PUSH_JID is a domain, such as push.example.org");
     }
-    let secret = match var("ANEMO_PUSH_SECRET_FILE") {
+    let secret = match var("CAELUM_PUSH_SECRET_FILE") {
         Some(path) => std::fs::read_to_string(&path)
             .with_context(|| format!("reading {path}"))?
             .trim()
             .to_owned(),
-        None => var("ANEMO_PUSH_SECRET").context(
-            "set ANEMO_PUSH_SECRET_FILE (or ANEMO_PUSH_SECRET) to the component's secret",
+        None => var("CAELUM_PUSH_SECRET").context(
+            "set CAELUM_PUSH_SECRET_FILE (or CAELUM_PUSH_SECRET) to the component's secret",
         )?,
     };
-    let key_file = var("ANEMO_PUSH_KEY_FILE")
-        .context("set ANEMO_PUSH_KEY_FILE to where the token key is kept")?;
+    let key_file = var("CAELUM_PUSH_KEY_FILE")
+        .context("set CAELUM_PUSH_KEY_FILE to where the token key is kept")?;
     Ok(Config {
         jid,
-        server: var("ANEMO_PUSH_SERVER").unwrap_or_else(|| "127.0.0.1:5347".into()),
+        server: var("CAELUM_PUSH_SERVER").unwrap_or_else(|| "127.0.0.1:5347".into()),
         secret,
         key: token_key(Path::new(&key_file))?,
-        contact: var("ANEMO_PUSH_CONTACT"),
-        allow_local: var("ANEMO_PUSH_ALLOW_LOCAL").as_deref() == Some("1"),
-        http: var("ANEMO_PUSH_HTTP"),
+        contact: var("CAELUM_PUSH_CONTACT"),
+        allow_local: var("CAELUM_PUSH_ALLOW_LOCAL").as_deref() == Some("1"),
+        http: var("CAELUM_PUSH_HTTP"),
     })
 }
 
@@ -107,19 +107,20 @@ async fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let config = config()?;
     let service = Arc::new(Service::new(config.jid.clone(), &config.key));
-    let vapid = Vapid::derive(&config.key, config.contact.clone()).context("ANEMO_PUSH_CONTACT")?;
+    let vapid =
+        Vapid::derive(&config.key, config.contact.clone()).context("CAELUM_PUSH_CONTACT")?;
     log::info!("signing pushes with the VAPID key {}", vapid.public_key());
     let relay = Arc::new(Relay::new(config.allow_local, vapid)?);
     if config.allow_local {
-        log::warn!("pushing to local and plain HTTP endpoints too (ANEMO_PUSH_ALLOW_LOCAL)");
+        log::warn!("pushing to local and plain HTTP endpoints too (CAELUM_PUSH_ALLOW_LOCAL)");
     }
     if config.contact.is_none() {
-        log::warn!("Safari takes no pushes until ANEMO_PUSH_CONTACT is set");
+        log::warn!("Safari takes no pushes until CAELUM_PUSH_CONTACT is set");
     }
     if let Some(address) = &config.http {
         let listener = tokio::net::TcpListener::bind(address)
             .await
-            .with_context(|| format!("ANEMO_PUSH_HTTP: listening on {address}"))?;
+            .with_context(|| format!("CAELUM_PUSH_HTTP: listening on {address}"))?;
         log::info!("Matrix push gateway on http://{}", listener.local_addr()?);
         let router = gateway::router(relay.clone());
         tokio::spawn(async move {

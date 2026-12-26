@@ -7,7 +7,7 @@
 //! Needs an ejabberd like Anemo's test server (see the README): users
 //! made through its HTTP API, `mod_push`, and a component listener for
 //! `push.localhost` with the secret `anemo-test`. Run with
-//! `SSL_CERT_FILE=<test CA> ANEMO_PUSH_TEST_XMPP=127.0.0.1:5222 cargo test
+//! `SSL_CERT_FILE=<test CA> CAELUM_PUSH_TEST_XMPP=127.0.0.1:5222 cargo test
 //! --test live -- --ignored`.
 
 use std::process::{Child, Command};
@@ -32,11 +32,11 @@ use tokio_xmpp::jid::BareJid;
 
 const DOMAIN: &str = "localhost";
 const APP_SERVER: &str = "push.localhost";
-const PASSWORD: &str = "anemo-push-test";
+const PASSWORD: &str = "caelum-push-test";
 const WAIT: Duration = Duration::from_secs(20);
 
 fn server() -> Option<String> {
-    std::env::var("ANEMO_PUSH_TEST_XMPP").ok()
+    std::env::var("CAELUM_PUSH_TEST_XMPP").ok()
 }
 
 async fn register_user(prefix: &str) -> BareJid {
@@ -292,12 +292,12 @@ struct AppServer(Child);
 
 impl AppServer {
     fn start(key_file: &std::path::Path) -> Self {
-        let child = Command::new(env!("CARGO_BIN_EXE_anemo-push"))
-            .env("ANEMO_PUSH_JID", APP_SERVER)
-            .env("ANEMO_PUSH_SERVER", "127.0.0.1:5347")
-            .env("ANEMO_PUSH_SECRET", "anemo-test")
-            .env("ANEMO_PUSH_KEY_FILE", key_file)
-            .env("ANEMO_PUSH_ALLOW_LOCAL", "1")
+        let child = Command::new(env!("CARGO_BIN_EXE_caelum-push"))
+            .env("CAELUM_PUSH_JID", APP_SERVER)
+            .env("CAELUM_PUSH_SERVER", "127.0.0.1:5347")
+            .env("CAELUM_PUSH_SECRET", "anemo-test")
+            .env("CAELUM_PUSH_KEY_FILE", key_file)
+            .env("CAELUM_PUSH_ALLOW_LOCAL", "1")
             .env("RUST_LOG", "debug")
             .spawn()
             .unwrap();
@@ -316,9 +316,9 @@ impl Drop for AppServer {
 #[ignore = "needs a local XMPP server; see the module docs"]
 async fn offline_messages_wake_the_endpoint() {
     if server().is_none() {
-        panic!("set ANEMO_PUSH_TEST_XMPP to the test server's address");
+        panic!("set CAELUM_PUSH_TEST_XMPP to the test server's address");
     }
-    let dir = std::env::temp_dir().join(format!("anemo-push-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("caelum-push-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let key_file = dir.join("token.key");
     std::fs::remove_file(&key_file).ok();
@@ -388,7 +388,7 @@ async fn offline_messages_wake_the_endpoint() {
     let lower = head.to_ascii_lowercase();
     assert!(lower.starts_with("post /up/test "), "{head}");
     assert!(lower.contains("content-encoding: aes128gcm"), "{head}");
-    let plain = anemo_push::webpush::decrypt(&private, &auth, &body).unwrap();
+    let plain = caelum_push::webpush::decrypt(&private, &auth, &body).unwrap();
     // Nothing of the message itself.
     assert_eq!(plain, b"{\"wake\":true}");
     check_signature(&head, &vapid, &endpoint.url);

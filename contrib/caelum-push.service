@@ -1,0 +1,46 @@
+# systemd unit for caelum-push. Put the settings in /etc/caelum-push.env,
+# for example:
+#
+#   CAELUM_PUSH_JID=push.caelum.im
+#   CAELUM_PUSH_SERVER=127.0.0.1:5347
+#
+# with, for Matrix accounts in the browser, behind a reverse proxy:
+#
+#   CAELUM_PUSH_HTTP=127.0.0.1:8091
+#   CAELUM_PUSH_CONTACT=mailto:admin@example.org
+#
+# and the component's secret in /etc/caelum-push/secret (mode 0600).
+
+[Unit]
+Description=Caelum push app server (XMPP push to UnifiedPush and browsers)
+After=network-online.target prosody.service ejabberd.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/caelum-push
+EnvironmentFile=/etc/caelum-push.env
+LoadCredential=secret:/etc/caelum-push/secret
+Environment=CAELUM_PUSH_SECRET_FILE=%d/secret
+StateDirectory=caelum-push
+Environment=CAELUM_PUSH_KEY_FILE=%S/caelum-push/token.key
+Restart=on-failure
+RestartSec=5
+
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

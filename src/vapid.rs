@@ -43,7 +43,7 @@ impl Vapid {
         {
             bail!("the contact is a mailto: or https:// URI");
         }
-        let salt = Salt::new(HKDF_SHA256, b"anemo-push");
+        let salt = Salt::new(HKDF_SHA256, b"caelum-push");
         let prk = salt.extract(token_key);
         // A scalar outside the curve's order is rejected; the next counter
         // gives another (with odds of about 2^-32 that it is needed).

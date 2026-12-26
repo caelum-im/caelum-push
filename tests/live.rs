@@ -336,7 +336,7 @@ async fn offline_messages_wake_the_endpoint() {
     let bob = register_user("pushbob").await;
     let mut phone = User::sign_in(&alice).await;
     let register = format!(
-        "<register xmlns='https://anemo.im/protocol/push' endpoint='{}' p256dh='{}' auth='{}'/>",
+        "<register xmlns='https://caelum.im/protocol/push' endpoint='{}' p256dh='{}' auth='{}'/>",
         endpoint.url,
         URL_SAFE_NO_PAD.encode(p256dh.as_ref()),
         URL_SAFE_NO_PAD.encode(auth),

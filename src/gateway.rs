@@ -241,10 +241,10 @@ mod tests {
         let auth = URL_SAFE_NO_PAD.encode([5u8; 16]);
         let answer = post(json!([
             // No keys, not a browser's push service, and not a point on the curve.
-            {"app_id": "im.anemo.web", "pushkey": "short", "data": {}},
-            {"app_id": "im.anemo.web", "pushkey": key,
+            {"app_id": "im.caelum.anemo.web", "pushkey": "short", "data": {}},
+            {"app_id": "im.caelum.anemo.web", "pushkey": key,
              "data": {"endpoint": "https://example.org/x", "auth": auth}},
-            {"app_id": "im.anemo.web", "pushkey": key,
+            {"app_id": "im.caelum.anemo.web", "pushkey": key,
              "data": {"endpoint": "https://fcm.googleapis.com/x", "auth": auth}},
         ]))
         .await;

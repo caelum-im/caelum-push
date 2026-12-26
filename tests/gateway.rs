@@ -55,7 +55,7 @@ async fn homeservers_pushes_reach_the_browser() {
         let mut notification = json!({
             "counts": {"unread": 1},
             "devices": [{
-                "app_id": "im.anemo.web",
+                "app_id": "im.caelum.anemo.web",
                 "pushkey": pushkey,
                 "data": {
                     "endpoint": format!("{service}/{path}"),

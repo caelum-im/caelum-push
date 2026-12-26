@@ -1,7 +1,7 @@
 # anemo-push
 
 An XMPP push app server ([XEP-0357](https://xmpp.org/extensions/xep-0357.html))
-for [Anemo](https://anemo.im). It wakes Anemo on a phone through
+for [Anemo](https://caelum.im/anemo). It wakes Anemo on a phone through
 [UnifiedPush](https://unifiedpush.org) when a message waits on the phone's
 XMPP server, so Anemo need not stay connected all the time. In the browser,
 it does the same through [Web Push](https://www.w3.org/TR/push-api/), so
@@ -158,7 +158,7 @@ push.caelum.im {
 ```
 
 The domain can be the component's own or another. Anemo's web app names the
-gateway in its `index.html` (`<meta name="anemo-push-gateway">`), by default
+gateway in its `index.html` (`<meta name="push-gateway">`), by default
 `https://push.caelum.im`.
 
 In a container, listen on `0.0.0.0:8091` and publish that port to the proxy
@@ -170,23 +170,25 @@ Registration, from the account's client to the app server:
 
 ```xml
 <iq type='set' to='push.caelum.im' id='r1'>
-  <register xmlns='https://anemo.im/protocol/push'
+  <register xmlns='https://caelum.im/protocol/push'
             endpoint='https://ntfy.example/upAbc?up=1'
             p256dh='BCVxsr7N_eNgVRqv…' auth='BTBZMqHH6r4Tts7J_aSIgg'/>
 </iq>
 
 <iq type='result' from='push.caelum.im' id='r1'>
-  <registered xmlns='https://anemo.im/protocol/push' node='AQ…'/>
+  <registered xmlns='https://caelum.im/protocol/push' node='AQ…'/>
 </iq>
 ```
 
 - **Request attributes:** `p256dh` and `auth` are the Web Push keys that
   UnifiedPush gives, base64url-encoded. The endpoint must be HTTPS on a
   public address.
+- **Former namespace:** `https://anemo.im/protocol/push` works the same way,
+  in registrations and in discovery.
 - **Refusals:** a bad request gets a `bad-request` error with a text saying
   why.
 - **Discovery:** the app server answers disco#info with the identity
-  `pubsub`/`push`, the feature `https://anemo.im/protocol/push`, and a
+  `pubsub`/`push`, the feature `https://caelum.im/protocol/push`, and a
   data form (XEP-0128) of that `FORM_TYPE` whose `vapid` field is the public
   key it signs pushes with: an uncompressed P-256 point, base64url, as
   UnifiedPush takes it.
@@ -226,7 +228,7 @@ The pusher looks like those for the `webpush` pushkin of
 
 ```json
 {
-  "app_id": "im.anemo.web",
+  "app_id": "im.caelum.anemo.web",
   "kind": "http",
   "pushkey": "<p256dh>",
   "data": {

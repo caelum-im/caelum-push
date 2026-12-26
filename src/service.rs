@@ -4,7 +4,7 @@
 //! Two requests matter:
 //!
 //! - A client registers its UnifiedPush endpoint with an IQ set of
-//!   `<register xmlns='https://anemo.im/protocol/push' endpoint='…'
+//!   `<register xmlns='https://caelum.im/protocol/push' endpoint='…'
 //!   p256dh='…' auth='…'/>`, the keys base64url as UnifiedPush gives them,
 //!   and gets back `<registered xmlns='…' node='…'/>`. It then enables
 //!   XEP-0357 push on its own server with this app server's JID and that
@@ -28,7 +28,9 @@ use crate::relay::{Outcome, Relay};
 use crate::token::{Registration, Sealer};
 
 /// The namespace of registration.
-pub const NS_PUSH: &str = "https://anemo.im/protocol/push";
+pub const NS_PUSH: &str = "https://caelum.im/protocol/push";
+/// The one it had before, which clients still use. It works the same way.
+pub const FORMER_NS_PUSH: &str = "https://anemo.im/protocol/push";
 
 /// What to do with a stanza.
 pub enum Action {
@@ -100,7 +102,7 @@ impl Service {
                 payload,
                 ..
             } => {
-                if payload.is("register", NS_PUSH) {
+                if payload.is("register", NS_PUSH) || payload.is("register", FORMER_NS_PUSH) {
                     Action::reply(self.register(from, id, &payload, relay))
                 } else if payload.is("pubsub", ns::PUBSUB) {
                     self.publish(from, id, &payload)
@@ -158,7 +160,7 @@ impl Service {
             auth,
         });
         log::info!("registered an endpoint");
-        let registered = Element::builder("registered", NS_PUSH)
+        let registered = Element::builder("registered", payload.ns())
             .attr(xml_ncname!("node").into(), token)
             .build();
         self.result(from, id, Some(registered))
@@ -289,6 +291,13 @@ fn disco_info(vapid_key: &str) -> Element {
             field.build()
         }
     };
+    let form = |namespace| {
+        Element::builder("x", ns::DATA_FORMS)
+            .attr(xml_ncname!("type").into(), "result")
+            .append(field("FORM_TYPE", namespace))
+            .append(field("vapid", vapid_key))
+            .build()
+    };
     Element::builder("query", ns::DISCO_INFO)
         .append(
             Element::builder("identity", ns::DISCO_INFO)
@@ -300,13 +309,9 @@ fn disco_info(vapid_key: &str) -> Element {
         .append(feature(ns::DISCO_INFO))
         .append(feature(ns::PING))
         .append(feature(NS_PUSH))
-        .append(
-            Element::builder("x", ns::DATA_FORMS)
-                .attr(xml_ncname!("type").into(), "result")
-                .append(field("FORM_TYPE", NS_PUSH))
-                .append(field("vapid", vapid_key))
-                .build(),
-        )
+        .append(feature(FORMER_NS_PUSH))
+        .append(form(NS_PUSH))
+        .append(form(FORMER_NS_PUSH))
         .build()
 }
 
@@ -461,19 +466,48 @@ mod tests {
         };
         let identity = info.get_child("identity", ns::DISCO_INFO).unwrap();
         assert_eq!(identity.attr("type"), Some("push"));
-        assert!(info.children().any(|f| f.attr("var") == Some(NS_PUSH)));
-        // The key pushes are signed with, in a form of its own.
         let info = tokio_xmpp::parsers::disco::DiscoInfoResult::try_from(info).unwrap();
-        let form = info
-            .extensions
-            .iter()
-            .find(|form| form.form_type() == Some(NS_PUSH))
-            .expect("a form");
-        let vapid = form
-            .fields
-            .iter()
-            .find(|field| field.var.as_deref() == Some("vapid"))
-            .and_then(|field| field.values.first());
-        assert_eq!(vapid.map(String::as_str), Some(relay.vapid_key()));
+        for namespace in [NS_PUSH, FORMER_NS_PUSH] {
+            assert!(info.features.iter().any(|f| f == namespace));
+            // The key pushes are signed with, in a form of its own.
+            let form = info
+                .extensions
+                .iter()
+                .find(|form| form.form_type() == Some(namespace))
+                .expect("a form");
+            let vapid = form
+                .fields
+                .iter()
+                .find(|field| field.var.as_deref() == Some("vapid"))
+                .and_then(|field| field.values.first());
+            assert_eq!(vapid.map(String::as_str), Some(relay.vapid_key()));
+        }
+    }
+
+    #[test]
+    fn registering_works_in_both_namespaces() {
+        let (service, relay) = service();
+        let p256dh = URL_SAFE_NO_PAD.encode([4u8; 65]);
+        let auth = URL_SAFE_NO_PAD.encode([5u8; 16]);
+        for namespace in [NS_PUSH, FORMER_NS_PUSH] {
+            let stanza = iq(&format!(
+                "<iq xmlns='jabber:component:accept' type='set' id='r1' from='ann@example.org/a' to='push.example.net'>\
+                   <register xmlns='{namespace}' endpoint='https://ntfy.example/up1' p256dh='{p256dh}' auth='{auth}'/>\
+                 </iq>"
+            ));
+            let Action::Reply(reply) = service.handle(stanza, &relay) else {
+                panic!("no reply");
+            };
+            let Iq::Result {
+                payload: Some(registered),
+                ..
+            } = &*reply
+            else {
+                panic!("not a result: {reply:?}");
+            };
+            assert!(registered.is("registered", namespace));
+            let publish = publish(&service, &relay, "example.org", &node(&reply));
+            assert!(matches!(publish, Action::Push(_)));
+        }
     }
 }

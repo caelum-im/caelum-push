@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! VAPID (RFC 8292): every push is signed with the app server's key. A push
 //! service that was given the public key when the phone registered (a
 //! UnifiedPush distributor that supports it) can then refuse pushes to the

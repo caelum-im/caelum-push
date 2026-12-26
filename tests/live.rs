@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! The app server against a real XMPP server: a user registers and enables
 //! push, goes offline, gets a message, and the endpoint receives an
 //! encrypted wake-up, signed with the key the app server advertises; a

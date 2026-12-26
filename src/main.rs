@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Runs the app server as a component of the XMPP server it connects to,
 //! reconnecting whenever the connection is lost. Configured from the
 //! environment; see the README.

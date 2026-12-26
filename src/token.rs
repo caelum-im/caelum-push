@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Registration tokens, which the chat server keeps as the push node.
 //!
 //! The app server stores nothing. A token carries the UnifiedPush endpoint

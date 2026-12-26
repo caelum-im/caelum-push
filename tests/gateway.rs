@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! The Matrix push gateway over HTTP: what a homeserver posts reaches a
 //! browser's endpoint encrypted for it, and an endpoint that is gone is
 //! rejected, so that the homeserver drops the pusher.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! A Matrix push gateway for browsers, over HTTP.
 //!
 //! A homeserver posts here what notifies a user (the Matrix Push Gateway

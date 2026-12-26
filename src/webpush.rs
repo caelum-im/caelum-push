@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Web Push message encryption (RFC 8291, with the aes128gcm content coding
 //! of RFC 8188), so that the push service between here and the phone sees
 //! only an opaque blob. UnifiedPush receivers decrypt it.

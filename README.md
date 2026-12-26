@@ -294,4 +294,4 @@ SSL_CERT_FILE=/path/to/test-ca.pem CAELUM_PUSH_TEST_XMPP=127.0.0.1:5222 \
 
 ## License
 
-GPL-3.0-or-later, like Anemo and Vireo. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE).

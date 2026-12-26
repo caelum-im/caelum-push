@@ -107,9 +107,9 @@ unit for it.
 
 The [`Dockerfile`](Dockerfile) builds a container image for amd64 and
 arm64 without emulation, on a distroless base. GitHub Actions publishes it
-as `ghcr.io/caelum-im/caelum-push:<commit>` from `main`. The image
-holds no key: mount the key file read-only, or a writable directory for it
-on first start.
+as `ghcr.io/caelum-im/caelum-push:<commit>` for each push to `main` that
+changes the code or the build. The image holds no key: mount the
+key file read-only, or a writable directory for it on first start.
 
 ### The XMPP server
 

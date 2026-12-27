@@ -1,0 +1,4 @@
+# The Rust version of CI and of the image: change the Dockerfile's with it.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

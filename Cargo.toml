@@ -2,7 +2,7 @@
 name = "caelum-push"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.100"
 license = "Apache-2.0"
 description = "An XMPP push app server (XEP-0357) that wakes Vireo through UnifiedPush and Web Push, and a Matrix push gateway for Anemo in the browser"
 publish = false

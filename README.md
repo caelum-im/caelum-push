@@ -269,6 +269,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+`git config core.hooksPath scripts/hooks` makes Git run the first two before
+each push. `rust-toolchain.toml` and the `Dockerfile` name the same Rust
+version, and CI checks that they do.
+
 `tests/gateway.rs` runs the Matrix gateway against a stand-in for a
 browser's push service.
 

@@ -1,0 +1,7 @@
+# cargo-deny's settings; .github/workflows/dependencies.yml runs it.
+[advisories]
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

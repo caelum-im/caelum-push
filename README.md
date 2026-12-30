@@ -285,7 +285,7 @@ browser's push service.
 4. A gone endpoint ends the registration.
 
 It needs an ejabberd with users made through its HTTP API, `mod_push`, and a
-component listener for `push.localhost` with the secret `anemo-test`.
+component listener for `push.localhost` with the secret `vireo-test`.
 The test server of the
 [caelum repository](https://github.com/caelum-im/caelum) is one
 (`crates/caelum-xmpp/tests/ejabberd.yml` there, and "XMPP" under "Live

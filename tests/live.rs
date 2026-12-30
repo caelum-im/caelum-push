@@ -6,7 +6,7 @@
 //!
 //! Needs an ejabberd like caelum's test server (see the README): users
 //! made through its HTTP API, `mod_push`, and a component listener for
-//! `push.localhost` with the secret `anemo-test`. Run with
+//! `push.localhost` with the secret `vireo-test`. Run with
 //! `SSL_CERT_FILE=<test CA> CAELUM_PUSH_TEST_XMPP=127.0.0.1:5222 cargo test
 //! --test live -- --ignored`.
 
@@ -295,7 +295,7 @@ impl AppServer {
         let child = Command::new(env!("CARGO_BIN_EXE_caelum-push"))
             .env("CAELUM_PUSH_JID", APP_SERVER)
             .env("CAELUM_PUSH_SERVER", "127.0.0.1:5347")
-            .env("CAELUM_PUSH_SECRET", "anemo-test")
+            .env("CAELUM_PUSH_SECRET", "vireo-test")
             .env("CAELUM_PUSH_KEY_FILE", key_file)
             .env("CAELUM_PUSH_ALLOW_LOCAL", "1")
             .env("RUST_LOG", "debug")

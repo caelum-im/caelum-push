@@ -16,13 +16,11 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use tokio_xmpp::Stanza;
-use tokio_xmpp::jid::{BareJid, Jid};
-use tokio_xmpp::minidom::Element;
-use tokio_xmpp::minidom::rxml::xml_ncname;
-use tokio_xmpp::parsers::iq::Iq;
-use tokio_xmpp::parsers::ns;
-use tokio_xmpp::parsers::stanza_error::{DefinedCondition, ErrorType, StanzaError};
+use rustanza::payload::Payload as _;
+use rustanza::payload::disco::{Identity, Info, InfoQuery, Items, ItemsQuery};
+use rustanza::payload::forms::{Field, Form, FormKind};
+use rustanza::stanza::{Condition, ErrorKind};
+use rustanza::{BareJid, Element, Iq, IqBody, Jid, Stanza, StanzaError, ns};
 
 use crate::relay::{Outcome, Relay};
 use crate::token::{Registration, Sealer};
@@ -71,37 +69,32 @@ impl Service {
         let Stanza::Iq(iq) = stanza else {
             return Action::Ignore;
         };
-        match iq {
-            Iq::Get {
-                from: Some(from),
-                id,
-                payload,
-                ..
-            } => Action::reply(if payload.is("query", ns::DISCO_INFO) {
-                self.result(from, id, Some(disco_info(relay.vapid_key())))
-            } else if payload.is("query", ns::DISCO_ITEMS) {
-                self.result(
-                    from,
-                    id,
-                    Some(Element::builder("query", ns::DISCO_ITEMS).build()),
-                )
+        let Iq {
+            from: Some(from),
+            id,
+            body,
+            ..
+        } = iq
+        else {
+            return Action::Ignore;
+        };
+        match body {
+            IqBody::Get(payload) => Action::reply(if payload.is(InfoQuery::NAME, InfoQuery::NS) {
+                self.result(from, id, Some(disco_info(relay.vapid_key()).into()))
+            } else if payload.is(ItemsQuery::NAME, ItemsQuery::NS) {
+                self.result(from, id, Some(Items::default().into()))
             } else if payload.is("ping", ns::PING) {
                 self.result(from, id, None)
             } else {
                 self.error(
                     from,
                     id,
-                    ErrorType::Cancel,
-                    DefinedCondition::ServiceUnavailable,
+                    ErrorKind::Cancel,
+                    Condition::ServiceUnavailable,
                     "",
                 )
             }),
-            Iq::Set {
-                from: Some(from),
-                id,
-                payload,
-                ..
-            } => {
+            IqBody::Set(payload) => {
                 if payload.is("register", NS_PUSH) || payload.is("register", FORMER_NS_PUSH) {
                     Action::reply(self.register(from, id, &payload, relay))
                 } else if payload.is("pubsub", ns::PUBSUB) {
@@ -110,14 +103,14 @@ impl Service {
                     Action::reply(self.error(
                         from,
                         id,
-                        ErrorType::Cancel,
-                        DefinedCondition::ServiceUnavailable,
+                        ErrorKind::Cancel,
+                        Condition::ServiceUnavailable,
                         "",
                     ))
                 }
             }
-            // Answers to our keepalive pings, and anything without a sender.
-            _ => Action::Ignore,
+            // Answers to our keepalive pings.
+            IqBody::Result(_) | IqBody::Error(_) => Action::Ignore,
         }
     }
 
@@ -126,8 +119,8 @@ impl Service {
             this.error(
                 from,
                 id.clone(),
-                ErrorType::Modify,
-                DefinedCondition::BadRequest,
+                ErrorKind::Modify,
+                Condition::BadRequest,
                 reason,
             )
         };
@@ -161,32 +154,30 @@ impl Service {
         });
         log::info!("registered an endpoint");
         let registered = Element::builder("registered", payload.ns())
-            .attr(xml_ncname!("node").into(), token)
+            .attr("node", token)
             .build();
         self.result(from, id, Some(registered))
     }
 
     fn publish(&self, from: Jid, id: String, payload: &Element) -> Action {
         let node = payload
-            .get_child("publish", ns::PUBSUB)
+            .child("publish", ns::PUBSUB)
             .and_then(|p| p.attr("node"));
         let registration = node.and_then(|n| self.sealer.open(n));
         match registration {
             // Only the server of the account that registered may push.
-            Some(registration) if registration.domain == from.domain().as_str() => {
-                Action::Push(Publish {
-                    registration,
-                    from,
-                    id,
-                })
-            }
+            Some(registration) if registration.domain == from.domain() => Action::Push(Publish {
+                registration,
+                from,
+                id,
+            }),
             _ => {
                 log::debug!("publish to an unknown node from {}", from.domain());
                 Action::reply(self.error(
                     from,
                     id,
-                    ErrorType::Cancel,
-                    DefinedCondition::ItemNotFound,
+                    ErrorKind::Cancel,
+                    Condition::ItemNotFound,
                     "no such node",
                 ))
             }
@@ -208,8 +199,8 @@ impl Service {
                 self.error(
                     from,
                     id,
-                    ErrorType::Cancel,
-                    DefinedCondition::ItemNotFound,
+                    ErrorKind::Cancel,
+                    Condition::ItemNotFound,
                     "the endpoint is gone",
                 )
             }
@@ -218,8 +209,8 @@ impl Service {
                 self.error(
                     from,
                     id,
-                    ErrorType::Wait,
-                    DefinedCondition::RecipientUnavailable,
+                    ErrorKind::Wait,
+                    Condition::RecipientUnavailable,
                     &reason,
                 )
             }
@@ -229,90 +220,43 @@ impl Service {
     /// A ping to ourselves through the server, which keeps the connection
     /// busy enough not to time out and finds out when it is dead.
     pub fn keepalive(&self, id: String) -> Iq {
-        Iq::Get {
-            from: Some(self.jid.clone().into()),
-            to: Some(self.jid.clone().into()),
-            id,
-            payload: Element::builder("ping", ns::PING).build(),
-        }
+        let ping = Element::new("ping", ns::PING);
+        self.sent(Iq::get(id, ping), self.jid.clone().into())
     }
 
     fn result(&self, to: Jid, id: String, payload: Option<Element>) -> Iq {
-        Iq::Result {
-            from: Some(self.jid.clone().into()),
-            to: Some(to),
-            id,
-            payload,
-        }
+        self.sent(Iq::new(id, IqBody::Result(payload)), to)
     }
 
-    fn error(
-        &self,
-        to: Jid,
-        id: String,
-        type_: ErrorType,
-        condition: DefinedCondition,
-        text: &str,
-    ) -> Iq {
-        let mut error = StanzaError::new(type_, condition, "en", text);
-        if text.is_empty() {
-            error.texts.clear();
+    fn error(&self, to: Jid, id: String, kind: ErrorKind, condition: Condition, text: &str) -> Iq {
+        let mut error = StanzaError::new(kind, condition);
+        if !text.is_empty() {
+            error.texts.insert("en", text);
         }
-        Iq::Error {
-            from: Some(self.jid.clone().into()),
-            to: Some(to),
-            id,
-            error,
-            payload: None,
-        }
+        self.sent(Iq::new(id, IqBody::Error(error)), to)
+    }
+
+    fn sent(&self, iq: Iq, to: Jid) -> Iq {
+        iq.with_from(self.jid.clone()).with_to(to)
     }
 }
 
 /// An XEP-0357 app server is a pubsub service of type "push". The public
 /// key it signs pushes with is in a form of its own (XEP-0128), for clients
 /// to give their UnifiedPush distributor when they register.
-fn disco_info(vapid_key: &str) -> Element {
-    let feature = |var: &str| {
-        Element::builder("feature", ns::DISCO_INFO)
-            .attr(xml_ncname!("var").into(), var)
-            .build()
-    };
-    let field = |var: &str, value: &str| {
-        let field = Element::builder("field", ns::DATA_FORMS)
-            .attr(xml_ncname!("var").into(), var)
-            .append(
-                Element::builder("value", ns::DATA_FORMS)
-                    .append(value)
-                    .build(),
-            );
-        if var == "FORM_TYPE" {
-            field.attr(xml_ncname!("type").into(), "hidden").build()
-        } else {
-            field.build()
-        }
-    };
+fn disco_info(vapid_key: &str) -> Info {
     let form = |namespace| {
-        Element::builder("x", ns::DATA_FORMS)
-            .attr(xml_ncname!("type").into(), "result")
-            .append(field("FORM_TYPE", namespace))
-            .append(field("vapid", vapid_key))
-            .build()
+        let vapid = Field::text("vapid", vapid_key);
+        Form::new(FormKind::Result, namespace, vec![vapid])
     };
-    Element::builder("query", ns::DISCO_INFO)
-        .append(
-            Element::builder("identity", ns::DISCO_INFO)
-                .attr(xml_ncname!("category").into(), "pubsub")
-                .attr(xml_ncname!("type").into(), "push")
-                .attr(xml_ncname!("name").into(), "Caelum push")
-                .build(),
-        )
-        .append(feature(ns::DISCO_INFO))
-        .append(feature(ns::PING))
-        .append(feature(NS_PUSH))
-        .append(feature(FORMER_NS_PUSH))
-        .append(form(NS_PUSH))
-        .append(form(FORMER_NS_PUSH))
-        .build()
+    Info {
+        node: None,
+        identities: vec![Identity::new("pubsub", "push", "Caelum push")],
+        features: [ns::DISCO_INFO, ns::PING, NS_PUSH, FORMER_NS_PUSH]
+            .map(str::to_owned)
+            .to_vec(),
+        forms: vec![form(NS_PUSH), form(FORMER_NS_PUSH)],
+    }
 }
 
 #[cfg(test)]
@@ -335,7 +279,7 @@ mod tests {
         let p256dh = URL_SAFE_NO_PAD.encode([4u8; 65]);
         let auth = URL_SAFE_NO_PAD.encode([5u8; 16]);
         let stanza = iq(&format!(
-            "<iq xmlns='jabber:component:accept' type='set' id='r1' from='{from}' to='push.example.net'>\
+            "<iq xmlns='jabber:client' type='set' id='r1' from='{from}' to='push.example.net'>\
                <register xmlns='{NS_PUSH}' endpoint='{endpoint}' p256dh='{p256dh}' auth='{auth}'/>\
              </iq>"
         ));
@@ -346,11 +290,7 @@ mod tests {
     }
 
     fn node(reply: &Iq) -> String {
-        let Iq::Result {
-            payload: Some(registered),
-            ..
-        } = reply
-        else {
+        let IqBody::Result(Some(registered)) = &reply.body else {
             panic!("not a result: {reply:?}");
         };
         registered.attr("node").unwrap().to_owned()
@@ -359,7 +299,7 @@ mod tests {
     fn publish(service: &Service, relay: &Relay, from: &str, node: &str) -> Action {
         service.handle(
             iq(&format!(
-                "<iq xmlns='jabber:component:accept' type='set' id='p1' from='{from}' to='push.example.net'>\
+                "<iq xmlns='jabber:client' type='set' id='p1' from='{from}' to='push.example.net'>\
                    <pubsub xmlns='http://jabber.org/protocol/pubsub'>\
                      <publish node='{node}'><item><notification xmlns='urn:xmpp:push:0'>\
                        <x xmlns='jabber:x:data' type='submit'>\
@@ -390,9 +330,9 @@ mod tests {
         assert_eq!(publish.registration.endpoint, "https://up.example.net/abc");
         assert_eq!(publish.registration.domain, "example.org");
         let answer = service.published(publish, Outcome::Delivered);
-        assert!(
-            matches!(answer, Iq::Result { ref to, .. } if to.as_ref().unwrap().as_str() == "example.org")
-        );
+        assert!(matches!(answer.body, IqBody::Result(None)));
+        assert_eq!(answer.to.unwrap().as_str(), "example.org");
+        assert_eq!(answer.from.unwrap().as_str(), "push.example.net");
     }
 
     #[test]
@@ -408,10 +348,10 @@ mod tests {
             let Action::Reply(reply) = publish(&service, &relay, from, node) else {
                 panic!("{from} could push");
             };
-            let Iq::Error { error, .. } = *reply else {
+            let IqBody::Error(error) = reply.body else {
                 panic!("{from} could push");
             };
-            assert_eq!(error.defined_condition, DefinedCondition::ItemNotFound);
+            assert_eq!(error.condition, Condition::ItemNotFound);
         }
     }
 
@@ -424,7 +364,7 @@ mod tests {
             ("example.org", "https://up.example.net/abc"),
         ] {
             let reply = register(&service, &relay, from, endpoint);
-            assert!(matches!(reply, Iq::Error { .. }), "{from} {endpoint}");
+            assert!(matches!(reply.body, IqBody::Error(_)), "{from} {endpoint}");
         }
     }
 
@@ -440,47 +380,33 @@ mod tests {
         let Action::Push(publish) = publish(&service, &relay, "example.org", &node) else {
             panic!("no push");
         };
-        let Iq::Error { error, .. } = service.published(publish, Outcome::Gone) else {
+        let IqBody::Error(error) = service.published(publish, Outcome::Gone).body else {
             panic!("no error");
         };
-        assert_eq!(error.type_, ErrorType::Cancel);
+        assert_eq!(error.kind, ErrorKind::Cancel);
     }
 
     #[test]
     fn says_what_it_is() {
         let (service, relay) = service();
         let Action::Reply(reply) = service.handle(
-            iq("<iq xmlns='jabber:component:accept' type='get' id='d1' from='example.org' to='push.example.net'>\
+            iq("<iq xmlns='jabber:client' type='get' id='d1' from='example.org' to='push.example.net'>\
                   <query xmlns='http://jabber.org/protocol/disco#info'/></iq>"),
             &relay,
         )
         else {
             panic!("no disco#info");
         };
-        let Iq::Result {
-            payload: Some(info),
-            ..
-        } = *reply
-        else {
+        let IqBody::Result(Some(info)) = reply.body else {
             panic!("no disco#info");
         };
-        let identity = info.get_child("identity", ns::DISCO_INFO).unwrap();
-        assert_eq!(identity.attr("type"), Some("push"));
-        let info = tokio_xmpp::parsers::disco::DiscoInfoResult::try_from(info).unwrap();
+        let info = Info::read(&info).unwrap();
+        assert!(info.is("pubsub", "push"));
         for namespace in [NS_PUSH, FORMER_NS_PUSH] {
-            assert!(info.features.iter().any(|f| f == namespace));
+            assert!(info.has(namespace));
             // The key pushes are signed with, in a form of its own.
-            let form = info
-                .extensions
-                .iter()
-                .find(|form| form.form_type() == Some(namespace))
-                .expect("a form");
-            let vapid = form
-                .fields
-                .iter()
-                .find(|field| field.var.as_deref() == Some("vapid"))
-                .and_then(|field| field.values.first());
-            assert_eq!(vapid.map(String::as_str), Some(relay.vapid_key()));
+            let form = info.form(namespace).expect("a form");
+            assert_eq!(form.value("vapid"), Some(relay.vapid_key()));
         }
     }
 
@@ -491,18 +417,14 @@ mod tests {
         let auth = URL_SAFE_NO_PAD.encode([5u8; 16]);
         for namespace in [NS_PUSH, FORMER_NS_PUSH] {
             let stanza = iq(&format!(
-                "<iq xmlns='jabber:component:accept' type='set' id='r1' from='ann@example.org/a' to='push.example.net'>\
+                "<iq xmlns='jabber:client' type='set' id='r1' from='ann@example.org/a' to='push.example.net'>\
                    <register xmlns='{namespace}' endpoint='https://ntfy.example/up1' p256dh='{p256dh}' auth='{auth}'/>\
                  </iq>"
             ));
             let Action::Reply(reply) = service.handle(stanza, &relay) else {
                 panic!("no reply");
             };
-            let Iq::Result {
-                payload: Some(registered),
-                ..
-            } = &*reply
-            else {
+            let IqBody::Result(Some(registered)) = &reply.body else {
                 panic!("not a result: {reply:?}");
             };
             assert!(registered.is("registered", namespace));

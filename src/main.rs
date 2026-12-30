@@ -16,21 +16,17 @@ use caelum_push::gateway;
 use caelum_push::relay::Relay;
 use caelum_push::service::{Action, Service};
 use caelum_push::vapid::Vapid;
-use futures_util::StreamExt as _;
+use rustanza::{BareJid, Component, Iq};
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio_xmpp::Component;
-use tokio_xmpp::connect::{DnsConfig, TcpServerConnector};
-use tokio_xmpp::jid::BareJid;
-use tokio_xmpp::parsers::iq::Iq;
-use tokio_xmpp::xmlstream::Timeouts;
+use tokio::time::Instant;
 
 /// How often the app server pings itself through its server.
 const KEEPALIVE: Duration = Duration::from_secs(60);
 /// Silence after which the connection counts as dead.
-const TIMEOUTS: Timeouts = Timeouts {
-    read_timeout: Duration::from_secs(150),
-    response_timeout: Duration::from_secs(30),
-};
+const SILENCE: Duration = Duration::from_secs(180);
+/// How long the server may take to read what it is sent.
+const SENDING: Duration = Duration::from_secs(30);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
 struct Config {
@@ -139,14 +135,12 @@ async fn main() -> Result<()> {
             // Kubernetes Service's address does when it is recreated.
             let mut failed = anyhow::anyhow!("no address");
             for addr in tokio::net::lookup_host(&config.server).await? {
-                match Component::new_plaintext(
-                    config.jid.as_str(),
-                    &config.secret,
-                    DnsConfig::addr(&addr.to_string()),
-                    TIMEOUTS,
-                )
-                .await
-                {
+                let component = async {
+                    let tcp = TcpStream::connect(addr).await?;
+                    tcp.set_nodelay(true)?;
+                    Component::open(tcp, &config.jid, &config.secret).await
+                };
+                match component.await {
                     Ok(component) => return Ok(component),
                     Err(e) => failed = anyhow::anyhow!("{addr}: {e}"),
                 }
@@ -192,17 +186,25 @@ impl Session<'_> {
     /// to stop.
     async fn serve(
         &self,
-        mut component: Component<TcpServerConnector>,
+        mut component: Component,
         answers: &mut mpsc::UnboundedReceiver<Iq>,
         mut stop: Pin<&mut impl Future<Output = ()>>,
     ) -> bool {
         let mut keepalive = tokio::time::interval(KEEPALIVE);
         keepalive.tick().await;
         let mut pings = 0u64;
+        let mut heard = Instant::now();
         loop {
             let reply = tokio::select! {
                 stanza = component.next() => {
-                    let Some(stanza) = stanza else { return false };
+                    let stanza = match stanza {
+                        Ok(stanza) => stanza,
+                        Err(e) => {
+                            log::warn!("receiving: {e}");
+                            return false;
+                        }
+                    };
+                    heard = Instant::now();
                     match self.service.handle(stanza, self.relay) {
                         Action::Reply(reply) => *reply,
                         Action::Push(publish) => {
@@ -222,15 +224,26 @@ impl Session<'_> {
                     pings += 1;
                     self.service.keepalive(format!("keepalive-{pings}"))
                 }
+                _ = tokio::time::sleep_until(heard + SILENCE) => {
+                    log::warn!("the server says nothing any more");
+                    return false;
+                }
                 _ = &mut stop => {
                     log::info!("stopping");
-                    component.send_end().await.ok();
+                    component.close().await.ok();
                     return true;
                 }
             };
-            if let Err(e) = component.send_stanza(reply.into()).await {
-                log::warn!("sending: {e}");
-                return false;
+            match tokio::time::timeout(SENDING, component.send(reply)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    log::warn!("sending: {e}");
+                    return false;
+                }
+                Err(_) => {
+                    log::warn!("sending: the server does not read");
+                    return false;
+                }
             }
         }
     }

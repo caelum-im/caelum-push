@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Sends pushes to UnifiedPush and browsers' endpoints over HTTP.
+//! Sends pushes to browsers' endpoints over HTTP.
 //!
-//! Anyone with an XMPP account can register an endpoint, so endpoints are
-//! held to public HTTPS addresses: the app server must not become a way
-//! into the network it runs in. Names resolve through a resolver that drops
-//! private addresses, and redirects are not followed.
+//! Anyone can post to the gateway, so endpoints are held to public HTTPS
+//! addresses: it must not become a way into the network it runs in. Names
+//! resolve through a resolver that drops private addresses, and redirects
+//! are not followed.
 //!
 //! Each push is signed (VAPID). Pushes to an endpoint that was woken a
-//! moment ago are not sent again: a server releasing what it held back
-//! for an inactive client pushes once per stanza, and one wake-up does.
+//! moment ago are not sent again: once woken, Anemo fetches all that is new,
+//! so one wake-up does for a burst.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -19,13 +19,12 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use tokio::sync::Semaphore;
 use url::{Host, Url};
 
-use crate::token::{MAX_ENDPOINT, Registration};
 use crate::vapid::Vapid;
 use crate::webpush;
 
-/// What a push carries: nothing about the message, only that there is one.
-pub const WAKE: &[u8] = b"{\"wake\":true}";
-/// How long the push service keeps a push for a phone that is away.
+/// The longest endpoint pushed to.
+const MAX_ENDPOINT: usize = 1024;
+/// How long the push service keeps a push for a browser that is away.
 const TTL_SECONDS: u32 = 24 * 60 * 60;
 /// Pushes sent at once; more wait.
 const IN_FLIGHT: usize = 64;
@@ -39,7 +38,7 @@ const REMEMBERED: usize = 1024;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Delivered,
-    /// The endpoint is gone: the chat server should forget it.
+    /// The endpoint is gone: the homeserver should forget it.
     Gone,
     /// It may work later.
     Failed(String),
@@ -111,7 +110,7 @@ impl Relay {
     }
 
     /// Why an endpoint cannot be used, if it cannot.
-    pub fn refuse(&self, endpoint: &str) -> Option<&'static str> {
+    fn refuse(&self, endpoint: &str) -> Option<&'static str> {
         if endpoint.len() > MAX_ENDPOINT {
             return Some("the endpoint is too long");
         }
@@ -135,26 +134,14 @@ impl Relay {
         (!public && !self.allow_local).then_some("the endpoint is not a public address")
     }
 
-    /// Pushes a wake-up to the registration's endpoint.
-    pub async fn push(&self, registration: &Registration) -> Outcome {
-        let Registration {
-            endpoint,
-            p256dh,
-            auth,
-            ..
-        } = registration;
-        self.send_push(endpoint, p256dh, auth, WAKE).await
-    }
-
     /// Pushes `content` to an endpoint, encrypted for its keys.
-    pub async fn send_push(
+    pub async fn push(
         &self,
         endpoint: &str,
         p256dh: &[u8; 65],
         auth: &[u8; 16],
         content: &[u8],
     ) -> Outcome {
-        // Checked at registration too; a token outlives a change of rules.
         if let Some(reason) = self.refuse(endpoint) {
             log::debug!("endpoint refused: {reason}");
             return Outcome::Gone;
@@ -194,7 +181,7 @@ impl Relay {
             .header("Content-Type", "application/octet-stream")
             .header("TTL", TTL_SECONDS.to_string())
             .header("Urgency", "high")
-            // A newer wake-up replaces one the phone has not received yet.
+            // A newer wake-up replaces one the browser has not received yet.
             .header("Topic", "caelum-wake")
             .body(body)
             .send()
@@ -322,18 +309,18 @@ mod tests {
     #[test]
     fn endpoints_must_be_public_https() {
         let relay = Relay::new(false, vapid()).unwrap();
-        assert_eq!(relay.refuse("https://ntfy.example.net/upAbc?up=1"), None);
-        assert!(relay.refuse("http://ntfy.example.net/up").is_some());
+        assert_eq!(relay.refuse("https://push.example.net/upAbc?up=1"), None);
+        assert!(relay.refuse("http://push.example.net/up").is_some());
         assert!(relay.refuse("https://127.0.0.1/up").is_some());
         assert!(relay.refuse("https://[::1]/up").is_some());
         assert!(
             relay
-                .refuse("https://user:pass@ntfy.example.net/up")
+                .refuse("https://user:pass@push.example.net/up")
                 .is_some()
         );
         assert!(relay.refuse("file:///etc/passwd").is_some());
         assert!(relay.refuse("not a url").is_some());
-        let long = format!("https://ntfy.example.net/{}", "a".repeat(MAX_ENDPOINT));
+        let long = format!("https://push.example.net/{}", "a".repeat(MAX_ENDPOINT));
         assert!(relay.refuse(&long).is_some());
         let local = Relay::new(true, vapid()).unwrap();
         assert_eq!(local.refuse("http://127.0.0.1:8090/up"), None);

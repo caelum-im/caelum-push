@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Web Push message encryption (RFC 8291, with the aes128gcm content coding
-//! of RFC 8188), so that the push service between here and the phone sees
-//! only an opaque blob. UnifiedPush receivers decrypt it.
+//! of RFC 8188), so that the push service between here and the browser sees
+//! only an opaque blob. The browser decrypts it.
 
 use anyhow::{Result, anyhow, bail};
 use aws_lc_rs::aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
@@ -68,7 +68,7 @@ fn encrypt_with(
 }
 
 /// Decrypts a push with the receiver's key pair and authentication secret,
-/// as a UnifiedPush receiver does. For tests and debugging.
+/// as a browser does. For tests and debugging.
 pub fn decrypt(private: &[u8; 32], auth: &[u8; 16], message: &[u8]) -> Result<Vec<u8>> {
     if message.len() < HEADER_LEN + TAG_LEN || message[20] != 65 {
         bail!("not an aes128gcm push with a P-256 key id");
@@ -205,10 +205,10 @@ mod tests {
         let private: EcPrivateKeyBin = receiver.as_be_bytes().unwrap();
         let private: [u8; 32] = private.as_ref().try_into().unwrap();
         let auth = [9; 16];
-        let message = encrypt(&public, &auth, b"{\"wake\":true}").unwrap();
+        let message = encrypt(&public, &auth, b"{\"new\":true}").unwrap();
         assert_eq!(
             decrypt(&private, &auth, &message).unwrap(),
-            b"{\"wake\":true}"
+            b"{\"new\":true}"
         );
         assert!(decrypt(&private, &[8; 16], &message).is_err());
     }

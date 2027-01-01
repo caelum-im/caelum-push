@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! VAPID (RFC 8292): every push is signed with the app server's key. A push
-//! service that was given the public key when the phone registered (a
-//! UnifiedPush distributor that supports it) can then refuse pushes to the
-//! endpoint from anyone else. Clients find the public key in the app
-//! server's service discovery.
+//! VAPID (RFC 8292): every push is signed with the gateway's key. A browser
+//! subscribes with the public half, and its push service then refuses
+//! pushes to the endpoint from anyone else. Anemo gets the public key from
+//! the gateway's `/vapid`.
 //!
-//! The key is derived from the token key, so it needs no secret of its own
-//! and changes only when the tokens do: then phones register anew anyway.
+//! The key is derived from the one in the key file. How must not change:
+//! the browsers subscribed with one key take no pushes signed with another.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -26,25 +25,25 @@ const JWT_HEADER: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9";
 
 pub struct Vapid {
     key: EcdsaKeyPair,
-    /// The public key, uncompressed and base64url, as push services and
-    /// UnifiedPush take it.
+    /// The public key, uncompressed and base64url, as push services take
+    /// it.
     public: String,
-    /// Who runs the app server, for push services to reach: a `mailto:` or
+    /// Who runs the gateway, for push services to reach: a `mailto:` or
     /// `https:` URI.
     contact: Option<String>,
     rng: SystemRandom,
 }
 
 impl Vapid {
-    /// The key for the app server with this token key.
-    pub fn derive(token_key: &[u8; 32], contact: Option<String>) -> Result<Self> {
+    /// The VAPID key that belongs to the `secret` in the key file.
+    pub fn derive(secret: &[u8; 32], contact: Option<String>) -> Result<Self> {
         if let Some(contact) = &contact
             && !(contact.starts_with("mailto:") || contact.starts_with("https://"))
         {
             bail!("the contact is a mailto: or https:// URI");
         }
         let salt = Salt::new(HKDF_SHA256, b"caelum-push");
-        let prk = salt.extract(token_key);
+        let prk = salt.extract(secret);
         // A scalar outside the curve's order is rejected; the next counter
         // gives another (with odds of about 2^-32 that it is needed).
         for counter in 0u8..=255 {
@@ -71,7 +70,7 @@ impl Vapid {
                 rng: SystemRandom::new(),
             });
         }
-        bail!("no VAPID key from the token key")
+        bail!("no VAPID key from the key file")
     }
 
     /// The public key, uncompressed and base64url.
@@ -146,7 +145,7 @@ mod tests {
     #[test]
     fn signs_pushes_for_the_endpoint_origin() {
         let vapid = Vapid::derive(&[7; 32], Some("mailto:push@example.net".into())).unwrap();
-        let endpoint = Url::parse("https://ntfy.example.net:8443/upAbc?up=1").unwrap();
+        let endpoint = Url::parse("https://push.example.net:8443/upAbc?up=1").unwrap();
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let (jwt, key) = parts(&vapid.authorization(&endpoint, now).unwrap());
         assert_eq!(key, vapid.public_key());
@@ -168,12 +167,12 @@ mod tests {
         );
         assert_eq!(
             String::from_utf8(URL_SAFE_NO_PAD.decode(claims).unwrap()).unwrap(),
-            r#"{"aud":"https://ntfy.example.net:8443","exp":1800043200,"sub":"mailto:push@example.net"}"#
+            r#"{"aud":"https://push.example.net:8443","exp":1800043200,"sub":"mailto:push@example.net"}"#
         );
     }
 
     #[test]
-    fn the_key_follows_the_token_key() {
+    fn the_key_follows_the_secret() {
         let a = Vapid::derive(&[1; 32], None).unwrap();
         assert_eq!(
             a.public_key(),
@@ -182,6 +181,11 @@ mod tests {
         assert_ne!(
             a.public_key(),
             Vapid::derive(&[2; 32], None).unwrap().public_key()
+        );
+        // Browsers hold on to it, so the way it is derived stays.
+        assert_eq!(
+            a.public_key(),
+            "BE90cz5jvcAi6DmaFQSW-bF48s7IOLY3CRmHl3_K8tm9Y4OfRx-2fRsV0el6rO4jkENvVNkDp37m8dDO5TjzKtM"
         );
     }
 

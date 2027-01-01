@@ -2,12 +2,11 @@
 //! A Matrix push gateway for browsers, over HTTP.
 //!
 //! A homeserver posts here what notifies a user (the Matrix Push Gateway
-//! API), and the app server sends it on to the browser as a Web Push
-//! message, encrypted and signed like its wake-ups. UnifiedPush's gateway
-//! cannot do this: browsers take pushes only from whoever holds the VAPID
-//! key they subscribed with.
+//! API), and it goes on to the browser as a Web Push message, encrypted and
+//! signed. UnifiedPush's gateway cannot do this: browsers take pushes only
+//! from whoever holds the VAPID key they subscribed with.
 //!
-//! Nothing is stored here either. The pusher Anemo sets on the homeserver
+//! Nothing is stored here. The pusher Anemo sets on the homeserver
 //! carries all a push needs, laid out as in Sygnal's `webpush` pushkin: the
 //! browser's public key as the pushkey, and `endpoint` and `auth` in the
 //! pusher's data.
@@ -121,7 +120,7 @@ async fn notify(State(relay): State<Arc<Relay>>, body: Bytes) -> Response {
             continue;
         };
         match relay
-            .send_push(
+            .push(
                 receiver.endpoint,
                 &receiver.p256dh,
                 &receiver.auth,
